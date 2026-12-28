@@ -69,7 +69,7 @@ PROFILE_BUDGET = float(os.environ.get('PROFILE_BUDGET_MIN', 90)) * 60
 # Bumped whenever the checkpoint layout changes, so an old one is discarded, not misread.
 # 10: stats gained years, and the state the moment its crawl began. A checkpoint without them
 # would publish the yearly figures of every set before the crash short.
-STATE_VERSION = 10
+STATE_VERSION = 11
 
 
 class AuthRejected(Exception):
@@ -160,11 +160,12 @@ class RateLimiter:
 RATE = RateLimiter(RATE_PER_MIN)
 
 
-def get(session, url, headers, params=None, deadline=None):
+def get(session, url, headers, params=None, deadline=None, missing=None):
     """A GET that keeps trying. Returns the response, or None once the patience runs out.
 
     `deadline` (a time.monotonic() stamp) caps that patience for callers whose work is
     optional: past it the retries stop immediately instead of sitting out another backoff.
+    `missing` is what a 404 returns, for callers that must tell it from a failed read.
     """
     for wait in RETRY_WAITS:
         if deadline and time.monotonic() > deadline:
@@ -183,7 +184,7 @@ def get(session, url, headers, params=None, deadline=None):
         if r.status_code in (401, 403):
             raise AuthRejected(f"{r.status_code} from {url}")
         if r.status_code == 404:
-            return None
+            return missing
         if r.status_code == 429:
             # Retry-After is the API telling us exactly how long it wants; guessing shorter
             # just spends the retry budget re-tripping the same limit.
@@ -242,8 +243,10 @@ def new_stats():
     # It is what lets a board leave one host's sets out of every guest mapper's total
     # without a scan per host. Plain dicts and lists, so the checkpoint pickles it as is.
     stats['by_host'] = {}
-    # {year: {'sets': n, 'ranked': {host: {mode: n}}, 'gds': {guest: {mode: n}}}}, UTC, in mapsets.
+    # {year: {'sets': n, 'ranked': {host: {mode: n}}, 'gds': {guest: {mode: n}},
+    #         'art': {role: {mapper: most played set}}}}, UTC, in mapsets.
     stats['years'] = {}
+    stats['art'] = {role: {} for role in ROLES}
     return stats
 
 
@@ -254,6 +257,17 @@ HG_PC, HG_MAPS, HG_SETS, HG_LOVED_PC, HG_LOVED_MAPS = range(5)
 
 def host_guest_entry(stats, host, guest, mode):
     return stats['by_host'].setdefault(host, {}).setdefault(guest, {}).setdefault(mode, [0] * 5)
+
+
+def keep_art(art, uid, candidate):
+    """Remember each mapper's most played set: its cover is what the boards show behind them."""
+    if candidate and candidate > art.get(uid, ()):
+        art[uid] = candidate
+
+
+def art_row(*candidates):
+    """[set id, title, artist] of the first set given, or None."""
+    return next((list(c[1:]) for c in candidates if c), None)
 
 
 def credited_ids(stats):
@@ -318,16 +332,19 @@ CACHE_VERSION = 1
 # and puts a hard ceiling on how stale any entry can be. ~140 requests a day at 30.
 # Set to 0 to distrust the cache entirely and re-read every difficulty.
 OWNERS_ROTATION = int(os.environ.get('OWNERS_ROTATION', 30))
+# How often a profile's listings are opened even though none of its counts moved: they carry the
+# plays of sets hidden from search, and one set lost while another ranked leaves a count alone.
+FULL_ROTATION = int(os.environ.get('FULL_ROTATION', 28))
 # Same idea for profile counts. The crawl predicts most of their movement, but not all: a set
 # leaving qualified, or a graveyard set revived, moves a profile count without touching
 # anything the crawl can see. The rotation is what catches those.
-PROFILE_ROTATION = int(os.environ.get('PROFILE_ROTATION', 30))
+PROFILE_ROTATION = int(os.environ.get('PROFILE_ROTATION', 4))
 
 
 def new_cache():
     return {'version': CACHE_VERSION, 'runs': 0,
             'owners': {}, 'profiles': {}, 'profile_basis': {},
-            'owners_basis': {}, 'author_sets': {}, 'hidden_sets': {}}
+            'owners_basis': {}, 'author_sets': {}, 'hidden_sets': {}, 'no_profile': set()}
 
 
 def load_cache(path=None):
@@ -352,6 +369,7 @@ def load_cache(path=None):
     cache.setdefault('owners_basis', {})
     cache.setdefault('author_sets', {})
     cache.setdefault('hidden_sets', {})
+    cache.setdefault('no_profile', set())
     return cache
 
 
@@ -400,16 +418,25 @@ def build_host_guests(stats, scanned_at):
                       for host, guests in stats['by_host'].items()}}
 
 
-def build_years(years, names, started_at):
-    """One shard per year, so a reader downloads only the year on screen."""
-    empty = {'sets': 0, 'ranked': {}, 'gds': {}}
+def new_year():
+    return {'sets': 0, 'ranked': {}, 'gds': {}, 'art': {role: {} for role in ROLES}}
+
+
+def build_years(years, names, started_at, published=None):
+    """One shard per year, so a reader downloads only the year on screen.
+
+    `published` tells a retried publish from the one before it, which shares its start time.
+    """
+    empty = new_year()
     return {'last_scan': started_at, 'years': {year: {
-        'last_scan': started_at, 'total_sets': tally['sets'],
-        'ranked': year_rows(tally['ranked'], names), 'gds': year_rows(tally['gds'], names),
+        'last_scan': started_at, 'published': published, 'total_sets': tally['sets'],
+        **{board: year_rows(tally[board], names,
+                            {uid: art_row(a) for uid, a in tally['art'][role].items()})
+           for board, role in (('ranked', 'own'), ('gds', 'guest'))},
     } for year in published_years(years, started_at) for tally in [years.get(year, empty)]}}
 
 
-def publish_mapper_results(result, author_index, host_guests=None, years=None):
+def publish_mapper_results(result, author_index, host_guests=None, years=None, art=None):
     if author_index is not None and not save_to_firebase(author_index, path='gd_author_index'):
         return False
     # Before the board, which is what tells the site the shards exist: a board published
@@ -417,6 +444,8 @@ def publish_mapper_results(result, author_index, host_guests=None, years=None):
     if host_guests is not None and not save_to_firebase(host_guests, path='gd_host_guests'):
         return False
     if years is not None and not save_to_firebase(years, path='mapper_years'):
+        return False
+    if art is not None and not save_to_firebase(art, path='mapper_art'):
         return False
     return save_to_firebase(result, path='mappers')
 
@@ -574,8 +603,11 @@ def set_mode(diffs, uid=None):
     return dominant_mode(modes)
 
 
+NO_PROFILE = object()     # a restricted or deleted account, as opposed to a read that failed
+
+
 def fetch_profile_counts(session, uids, token, progress=None, budget=None,
-                         seen=None, harvest=None):
+                         seen=None, harvest=None, cached=None, gone=None):
     """Read each mapper's mapset counts off their profile, split by the mode they mapped in.
 
     Our crawl pages the search index, which runs short of what a profile prints: it never
@@ -591,6 +623,9 @@ def fetch_profile_counts(session, uids, token, progress=None, budget=None,
     set in these listings that the crawl never saw is stashed there for the caller to fold
     in. They cost nothing: the listings are being read anyway, and they carry each set in
     full, difficulty playcounts included.
+
+    `cached` rows spare the listings of a category whose count has not moved, which leaves one
+    request per mapper. `gone` collects the accounts osu! answers 404 for.
     """
     if not token:
         return {}
@@ -619,7 +654,7 @@ def fetch_profile_counts(session, uids, token, progress=None, budget=None,
                 if found is not None and bset.get('id') not in seen \
                         and bset.get('status') in CORPUS_STATUS:
                     found[bset['id']] = bset
-                diffs = bset.get('beatmaps') or []
+                diffs = scan_logic.counted_diffs(bset)
                 mine = set_mode(diffs, uid)
                 # Getting a set ranked makes it yours even when every difficulty is a guest's,
                 # exactly as the crawl credits it and as osu! counts it on the profile.
@@ -650,8 +685,11 @@ def fetch_profile_counts(session, uids, token, progress=None, budget=None,
         # once, instead of each sitting through its own backoff chain long past the deadline.
         if time.monotonic() > deadline:
             return uid, None, None
-        r = get(session, f'{API_USER_URL}/{uid}', headers, {'key': 'id'}, deadline=deadline)
-        if r is None:
+        r = get(session, f'{API_USER_URL}/{uid}', headers, {'key': 'id'}, deadline=deadline,
+                missing=NO_PROFILE)
+        if r is NO_PROFILE and gone is not None:
+            gone.add(uid)
+        if r is None or r is NO_PROFILE:
             return uid, None, None
         data = r.json()
         # Mapping subscribers, free of charge: the profile this pass is already fetching for
@@ -665,6 +703,10 @@ def fetch_profile_counts(session, uids, token, progress=None, budget=None,
         for kind, (count_key, src, mode_key) in PROFILE_KINDS.items():
             count = data.get(src) or 0
             row[count_key] = count
+            old = (cached or {}).get(uid) or {}
+            if old.get(count_key) == count == sum((old.get(mode_key) or {}).values()):
+                row[mode_key] = old.get(mode_key) or {}
+                continue
             row[mode_key] = (own_modes(uid, kind, count, kind != 'guest', found) or {}) if count else {}
         return uid, row, found
 
@@ -709,7 +751,8 @@ def fold_unlisted(session, unlisted, hidden, token, owners_mode, stats, names, p
             for s in sets:
                 hidden[s['id']] = {
                     **{k: s.get(k) for k in ('id', 'user_id', 'creator', 'status', 'ranked_date',
-                                             'favourite_count')},
+                                             'favourite_count', 'title', 'artist', 'nsfw',
+                                             'play_count')},
                     'beatmaps': [{**{k: b.get(k) for k in ('id', 'mode', 'status', 'playcount')},
                                   'owners': [{'id': uid} for uid in diff_owners(b, owners)]}
                                  for b in s.get('beatmaps') or []]}
@@ -756,8 +799,7 @@ def aggregate_page(beatmapsets, stats, names, owners_by_diff=None):
         # most, exactly as set_mode() files it from a profile listing.
         set_modes = defaultdict(Counter)
         set_modes_all = Counter()     # every mode present on the set, whoever mapped it
-        for bmap in bset.get('beatmaps', []):
-            # ponytail: a loved set can hold non-loved diffs; those land in the ranked bucket. ~0.1% of diffs.
+        for bmap in scan_logic.counted_diffs(bset):
             status = bmap.get('status') or bset.get('status')
             state = 'loved' if status == 'loved' else 'ranked'
             mode = 'catch' if bmap.get('mode') == 'fruits' else bmap.get('mode', 'osu')
@@ -798,12 +840,18 @@ def aggregate_page(beatmapsets, stats, names, owners_by_diff=None):
         # Loved sets carry a date too, but it is the day they were voted in: nobody ranked them.
         year = None
         if bset.get('status') in RANKED_STATUS and bset.get('ranked_date'):
-            year = stats['years'].setdefault(bset['ranked_date'][:4],
-                                             {'sets': 0, 'ranked': {}, 'gds': {}})
+            year = stats['years'].setdefault(bset['ranked_date'][:4], new_year())
             year['sets'] += 1
+
+        # Explicit covers stay off the boards.
+        art = None if bset.get('nsfw') or not bset.get('title') else (
+            bset.get('play_count') or 0, bset['id'], bset['title'], bset.get('artist') or '')
 
         for (uid, role), modes in set_modes.items():
             stats['sets'][role]['count'][uid] += 1
+            keep_art(stats['art'][role], uid, art)
+            if year:
+                keep_art(year['art'][role], uid, art)
             # One set, one mode. Adding it to every mode the mapper touched is what made
             # sets_by_mode overshoot the total for the 4% of mappers who work in more than
             # one mode on a single set - a hybrid mapper ranked one set, not one of each.
@@ -1091,7 +1139,9 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
     if state['owners_mode'] == 'none':
         hidden = dict(hidden)       # authors read without the owners endpoint are not worth keeping
     # Their hosts too: someone with nothing else on the ladder still needs a name and a re-read.
-    all_ids = credited_ids(stats) | {s['user_id'] for s in hidden.values()}
+    all_ids = credited_ids(stats)
+    for s in hidden.values():
+        all_ids |= {s['user_id'], *(uid for b in s['beatmaps'] for uid in diff_owners(b))}
     progress(f"Aggregated {total_sets} mapsets, {len(all_ids)} mappers. Ranking...")
 
     def total_pc(uid):
@@ -1133,34 +1183,47 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         cached_rows = cache['profiles']
         basis = cache['profile_basis']
         hidden_by_host = Counter(s['user_id'] for s in hidden.values())
+        hidden_by_guest = Counter(uid for s in hidden.values() for uid in
+                                  {u for b in scan_logic.counted_diffs(s) for u in diff_owners(b)} - {s['user_id']})
 
         def sets_missing(uid):
             """The profile counts more sets than we can name: some are hidden from search."""
             row = cached_rows[uid]
             return (row.get('profile_ranked_sets', 0) + row.get('profile_loved_sets', 0)
-                    > stats['sets']['own']['count'][uid] + hidden_by_host[uid])
+                    > stats['sets']['own']['count'][uid] + hidden_by_host[uid]
+                    or row.get('profile_guest_sets', 0)
+                    > stats['sets']['guest']['count'][uid] + hidden_by_guest[uid])
+
+        gone = cache['no_profile']
+
+        def moved(uid):
+            return (uid not in cached_rows
+                    or 'profile_mapping_subs' not in cached_rows[uid]
+                    or basis.get(uid) != crawled_sets.get(uid)
+                    or sets_missing(uid))
 
         stale = [uid for uid in top_ids
-                 if uid not in cached_rows
-                 # A row written before subscribers were read holds every other figure
-                 # correctly, so it stays usable; it is queued for a re-read rather than
-                 # thrown away. Bumping CACHE_VERSION would have been the blunt way to say
-                 # this and would have taken the owners map - 225k entries, the expensive
-                 # half of the scan - down with it for one new field.
-                 or 'profile_mapping_subs' not in cached_rows[uid]
-                 or basis.get(uid) != crawled_sets.get(uid)
-                 or sets_missing(uid)
-                 or due_for_recheck(uid, run_no, PROFILE_ROTATION)]
+                 if due_for_recheck(uid, run_no, PROFILE_ROTATION) or uid not in gone and moved(uid)]
+        # These are only checked for new figures: their listings stay closed unless one moved.
+        cached = {uid: cached_rows[uid] for uid in stale
+                  if not due_for_recheck(uid, run_no, FULL_ROTATION) and not moved(uid)}
 
         progress(f"Profiles: {len(top_ids) - len(stale)} unchanged since the last scan, "
                  f"reading {len(stale)} (up to {PROFILE_BUDGET / 60:.0f} min)...")
         session = requests.Session()
         # The listings this pass reads are also the only place a set the search index drops
         # can be recovered from, so it collects them on the way past.
-        readings = fetch_profile_counts(session, stale, token, progress,
-                                        seen=state['seen'], harvest=unlisted)
-        forget_unranked(hidden, unlisted, readings)
+        now_gone = set()
+        readings = fetch_profile_counts(session, stale, token, progress, seen=state['seen'],
+                                        harvest=unlisted, cached=cached, gone=now_gone)
+        # A profile whose listings were not opened says nothing about which sets it lists.
+        forget_unranked(hidden, unlisted, {u: r for u, r in readings.items() if u not in cached})
         session.close()
+        gone -= readings.keys()
+        gone |= now_gone
+        # What osu! last said about an account it no longer shows only gets older.
+        for uid in now_gone:
+            cached_rows.pop(uid, None)
 
         for uid, row_data in readings.items():
             cached_rows[uid] = row_data
@@ -1174,7 +1237,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         profiles = {uid: cached_rows[uid] for uid in top_ids if uid in cached_rows}
         progress(f"Official counts now known for {len(profiles)}/{len(top_ids)} mappers "
                  f"({len(readings)} read this run).")
-        if len(readings) < len(stale):
+        if len(readings) + len(now_gone) < len(stale):
             progress("The profile pass ran out of budget or hit throttling. Publishing the "
                      "ladder anyway: playcounts come from the crawl, which is complete, and "
                      "the mappers it missed are retried next run.")
@@ -1233,6 +1296,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
             'own_favs_by_mode': fav_modes(FAV_STATES),
             'own_loved_favs': stats['favs']['loved']['total'][uid],
             'own_loved_favs_by_mode': dict(stats['favs']['loved']['modes'][uid]),
+            **({'no_profile': True} if uid in cache['no_profile'] else {}),
             **profiles.get(uid, {}),
         }
 
@@ -1267,7 +1331,9 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         'mappers': mappers,
     }
 
-    mapper_years = build_years(stats['years'], names, state['started_at'])
+    mapper_years = build_years(stats['years'], names, state['started_at'], result['last_scan'])
+    mapper_art = {'last_scan': result['last_scan'], 'maps': {str(uid): art for uid in top_ids
+                  if (art := art_row(*(stats['art'][role].get(uid) for role in ROLES)))}}
     if stats['years']:
         # The only sight of these figures for someone without the database credentials.
         latest = max(stats['years'])
@@ -1280,7 +1346,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
     author_index = (build_author_index(cache, state['seen'], names, result['last_scan'])
                     if state['owners_mode'] in ('bulk', 'set') else None)
     host_guests = build_host_guests(stats, result['last_scan'])
-    if not publish_mapper_results(result, author_index, host_guests, mapper_years):
+    if not publish_mapper_results(result, author_index, host_guests, mapper_years, mapper_art):
         # Everything below this line throws away the work that would let a retry be cheap: the
         # checkpoint that holds the finished crawl, and the owners paid for along the way. A
         # publish that did not happen is not a finished scan, so none of it runs.
@@ -1299,6 +1365,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
     live = set(top_ids)
     cache['profiles'] = {u: r for u, r in cache['profiles'].items() if u in live}
     cache['profile_basis'] = {u: b for u, b in cache['profile_basis'].items() if u in live}
+    cache['no_profile'] &= live
     cache['runs'] = run_no + 1
     save_cache(cache)
 
@@ -1337,7 +1404,7 @@ if __name__ == '__main__':
     ], stats, names)
     own, guest = stats[('ranked', 'own')], stats[('ranked', 'guest')]
     # Host 1 mapped one diff on their own set; user 2 guest-mapped two diffs on it.
-    assert dict(own['pc']) == {1: 10, 3: 7, 4: 50}, dict(own['pc'])
+    assert dict(own['pc']) == {1: 10, 4: 50}, dict(own['pc'])
     assert dict(guest['pc']) == {2: 8, 5: 50, 6: 50, 8: 9}, dict(guest['pc'])
     # The collab's 50 plays land in full on all three authors, not split between them,
     # and only the host counts them as his own map.
@@ -1347,9 +1414,8 @@ if __name__ == '__main__':
     assert diff_owners({'id': 8, 'user_id': 4}, {8: [4, 5, 4]}) == [4, 5], "a repeated owner must count once"
     assert diff_owners({'id': 9, 'user_id': 4, 'owners': [{'id': 5}, {'id': 5}]}) == [5]
     assert dict(stats[('loved', 'guest')]['pc']) == {2: 100}
-    # A non-loved diff inside a loved set falls in the ranked bucket, credited to its host.
+    # A graveyard diff inside a loved set counts nowhere, as on osu!; its host keeps the set.
     assert dict(stats[('loved', 'own')]['pc']) == {}
-    assert own['pc'][3] == 7
 
     # Mapset counts: user 2 guest-mapped two diffs on set 1, which is still one mapset.
     sets_own, sets_gd = stats['sets']['own']['count'], stats['sets']['guest']['count']

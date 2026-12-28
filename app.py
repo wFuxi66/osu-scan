@@ -150,9 +150,10 @@ def run_scan_job(job_id, username, mode, cancel_event):
             RESULTS_CACHE[job_id] = dict(payload, created_at=time.time())
             set_job(status='done', result_id=job_id)
             
-            # Also save to SCAN_CACHE for future requests
-            cache_key = f"{username.lower().strip()}:{mode}"
-            SCAN_CACHE[cache_key] = {'result': payload, 'created_at': time.time()}
+            # Kept for the next request, unless it came back short: scanning again must scan again.
+            if not payload['unread_sets'] and not payload['listing_truncated']:
+                cache_key = f"{username.lower().strip()}:{mode}"
+                SCAN_CACHE[cache_key] = {'result': payload, 'created_at': time.time()}
             
     except Exception as e:
         set_job(status='error', error=str(e))
@@ -266,6 +267,7 @@ def get_leaderboard_data(path='leaderboard'):
     if data is None:
         # A failed read and an absent path look the same from here. Either way the last good
         # copy beats a blank board, and asking on every request would tie up the server.
+        entry = LEADERBOARD_CACHE.get(path)      # another request may have read it meanwhile
         data = entry['data'] if entry else None
         ttl = MISSING_TTL
     LEADERBOARD_CACHE[path] = {'data': data, 'expires_at': now + ttl}
@@ -330,13 +332,13 @@ def leaderboard_data():
 # compress once and reuse.
 GZIP_CACHE = {}
 
-def gzipped_json(payload, cache_key):
+def gzipped_json(payload, cache_key, version=None):
     """JSON response, gzipped when the caller accepts it.
 
     Serialising megabytes per request would dwarf the work of serving them, so both the
     encoded and the compressed body are kept until the scan behind them changes.
     """
-    version = (payload or {}).get('last_scan')
+    version = version or (payload or {}).get('last_scan')
     cached = GZIP_CACHE.get(cache_key)
     if not cached or cached['version'] != version:
         body = json.dumps(payload, separators=(',', ':')).encode()
@@ -359,6 +361,13 @@ def gzipped_json(payload, cache_key):
 def mappers_data():
     """Returns the global mapper playcount leaderboard. Client handles filtering/pagination."""
     return gzipped_json(get_leaderboard_data(next_path('mappers')), 'mappers')
+
+
+@app.route('/api/art')
+@limiter.exempt
+def mapper_art():
+    """{mapper id: [set id, title, artist]}: the cover shown behind each mapper."""
+    return gzipped_json(get_leaderboard_data(next_path('mapper_art')), 'art')
 
 
 # The ids on the published ladder, rebuilt when a new scan lands. Every shard read is cached
@@ -410,7 +419,7 @@ def year_data(year):
         'ranked': mapped.get('ranked') or [],
         'gds': mapped.get('gds') or [],
         'noms': nominated.get('noms') or [],
-    }, f'year:{year}')
+    }, f'year:{year}', version=[d.get(k) for d in (mapped, nominated) for k in ('last_scan', 'published')])
     if not mapped or not nominated:
         # The scans publish every year, empty or not, so a missing half is a failed read.
         response.headers['Cache-Control'] = 'no-store'

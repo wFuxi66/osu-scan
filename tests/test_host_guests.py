@@ -51,8 +51,8 @@ class AggregateByHostTests(unittest.TestCase):
         # Two sets for host 1, both filed osu; the catch diff counts its plays under catch.
         self.assertEqual(self.by_host[1][2], {'osu': [14, 2, 2, 0, 0], 'catch': [3, 1, 0, 0, 0]})
         self.assertEqual(self.by_host[1][4], {'mania': [50, 1, 1, 0, 0]})
-        # The loved diff is loved; the graveyard one inside the loved set is not, as on the board.
-        self.assertEqual(self.by_host[3][2], {'osu': [100, 1, 1, 100, 1], 'taiko': [7, 1, 0, 0, 0]})
+        # The graveyard difficulty inside the loved set counts nowhere, as on osu!.
+        self.assertEqual(self.by_host[3][2], {'osu': [100, 1, 1, 100, 1]})
 
     def test_leaving_out_every_host_takes_each_guest_figure_to_zero(self):
         """The invariant the board relies on: per-host figures add up to the guest totals."""
