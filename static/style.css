@@ -1556,7 +1556,18 @@ footer a:hover {
 }
 
 /* Below 360px the bar cannot hold the name as well as the nav. */
-@media (max-width: 359px) {
+/* Three links have to fit beside the name on a phone. */
+@media (max-width: 420px) {
+    .nav {
+        gap: 0;
+    }
+
+    .nav a {
+        padding: 7px 6px;
+    }
+}
+
+@media (max-width: 375px) {
     .brand .word {
         display: none;
     }

@@ -150,6 +150,9 @@ class YearEndpointTests(unittest.TestCase):
             'last_scan': ['b', 'a'], 'total_sets': 3,
             'ranked': [{'osu_id': 1}], 'gds': [{'osu_id': 2}], 'noms': [{'osu_id': 3}]})
 
+    def test_page_opens(self):
+        self.assertEqual(self.client.get('/years').status_code, 200)
+
     def test_empty_year_is_not_kept_by_browsers(self):
         r = self.client.get('/api/year/2026')
         self.assertIsNone(r.get_json())
