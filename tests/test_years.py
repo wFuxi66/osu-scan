@@ -22,7 +22,8 @@ def bset(sid, host, date, diffs, status='ranked'):
 def sets():
     return [
         bset(1, 1, '2025-12-31T23:59:59Z', [('osu', 1), ('osu', 2)]),
-        bset(2, 1, '2026-01-01T00:00:00Z', [('osu', 1), ('fruits', 2), ('fruits', 2)]),
+        # Three guest difficulties by 2 on one set: one set guested on, filed where most of them are.
+        bset(2, 1, '2026-01-01T00:00:00Z', [('osu', 1), ('osu', 2), ('fruits', 2), ('fruits', 2)]),
         # A collab of the host with 3: the host's own map, and a guest difficulty of 3's.
         bset(3, 1, '2026-05-01T00:00:00Z', [('taiko', 1, 3)], 'approved'),
         # Every difficulty a guest's: still a set host 4 ranked.
@@ -32,67 +33,84 @@ def sets():
     ]
 
 
-class CountYearsTests(unittest.TestCase):
-    def test_counts_by_utc_year_and_leaves_loved_and_qualified_out(self):
-        years = {}
-        mapper_scan.count_years(sets(), years)
-        self.assertEqual(years, {
+class YearTallyTests(unittest.TestCase):
+    def test_counts_sets_by_utc_year_and_leaves_loved_and_qualified_out(self):
+        stats = mapper_scan.new_stats()
+        mapper_scan.aggregate_page(sets(), stats, {})
+        self.assertEqual(stats['years'], {
             '2025': {'sets': 1, 'ranked': {1: {'osu': 1}}, 'gds': {2: {'osu': 1}}},
             '2026': {'sets': 3, 'ranked': {1: {'osu': 1, 'taiko': 1}, 4: {'mania': 1}},
-                     'gds': {2: {'catch': 2, 'mania': 1}, 3: {'taiko': 1}}},
+                     'gds': {2: {'catch': 1, 'mania': 1}, 3: {'taiko': 1}}},
         })
 
     def test_rows_are_sorted_and_named(self):
-        rows = global_scan.year_rows({1: {'osu': 1}, 2: {'osu': 1, 'taiko': 2}, 3: {'osu': 1}},
-                                     {1: 'b', 2: 'z', 3: 'A'})
-        self.assertEqual([r['username'] for r in rows], ['z', 'A', 'b'])
+        rows = global_scan.year_rows({1: {'osu': 1}, 2: {'osu': 1, 'taiko': 2}, 3: {'osu': 1}, 4: {'osu': 1}},
+                                     {1: 'B', 2: 'z', 3: 'a'})
+        self.assertEqual([r['username'] for r in rows], ['z', 'a', 'B', 'Unknown_4'])
         self.assertEqual(rows[0], {'osu_id': 2, 'username': 'z', 'by_mode': {'osu': 1, 'taiko': 2}})
+
+    def test_every_year_is_published_and_stamped_even_when_empty(self):
+        built = mapper_scan.build_years({'2009': {'sets': 1, 'ranked': {1: {'osu': 1}}, 'gds': {}}},
+                                        {1: 'One'}, '2010-01-01T00:00:01')
+        self.assertEqual(list(built['years']), ['2007', '2008', '2009', '2010'])
+        self.assertEqual(built['years']['2010'],
+                         {'last_scan': '2010-01-01T00:00:01', 'total_sets': 0, 'ranked': [], 'gds': []})
+        self.assertEqual(built['years']['2009']['ranked'][0]['username'], 'One')
 
 
 class HiddenSetTests(unittest.TestCase):
-    """A set the search index hides is read once, then has to stay in its year."""
+    """A set the search index hides is read off a profile once, then has to stay counted."""
 
-    def run_scan(self, cache, harvested, state=None, publish=True):
+    ROW = {'profile_mapping_subs': 0, 'profile_ranked_sets': 2, 'profile_loved_sets': 1}
+
+    def run_scan(self, cache, harvested, state=None, publish=True, row=None, due=False, mode='bulk', names=None):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        row = {'profile_mapping_subs': 0, 'profile_ranked_sets': 3, 'profile_loved_sets': 0}
         asked = []
 
         def profiles(session, uids, *a, harvest=None, **k):
             asked.extend(uids)
             harvest.update({s['id']: s for s in harvested})
-            return {uid: dict(row) for uid in uids}
+            return {uid: dict(row or self.ROW) for uid in uids}
 
         page = {'beatmapsets': [sets()[1], sets()[2]], 'cursor_string': None}
+        # As the search answers: one stored author per difficulty, collaborators only in the lookup.
+        authors = {b['id']: [o['id'] for o in b.pop('owners')]
+                   for s in page['beatmapsets'] + harvested for b in s['beatmaps']}
         for name, value in [('authenticate', 'token'), ('load_state', state), ('load_cache', cache),
                             ('fetch_page', (page, 'token')), ('corpus_total', 2),
-                            ('detect_owners_mode', 'bulk'), ('load_from_firebase', {}),
-                            ('publish_mapper_results', publish), ('due_for_recheck', False)]:
+                            ('detect_owners_mode', mode), ('load_from_firebase', {}),
+                            ('resolve_owners', authors), ('publish_mapper_results', publish),
+                            ('due_for_recheck', due)]:
             patched = stack.enter_context(mock.patch.object(mapper_scan, name, return_value=value))
             if name == 'publish_mapper_results':
                 published = patched
         stack.enter_context(mock.patch.object(mapper_scan, 'fetch_profile_counts', side_effect=profiles))
-        stack.enter_context(mock.patch.object(
-            mapper_scan, 'resolve_owners', side_effect=lambda s, bsets, *a, **k: {
-                b['id']: [o['id'] for o in b['owners']] for x in bsets for b in x['beatmaps']}))
         saved = {}
         stack.enter_context(mock.patch.object(mapper_scan, 'save_state', side_effect=saved.update))
         for name in ['save_cache', 'clear_state']:
             stack.enter_context(mock.patch.object(mapper_scan, name))
-        stack.enter_context(mock.patch.object(scan_logic, 'resolve_users_parallel', return_value={}))
+        stack.enter_context(mock.patch.object(
+            scan_logic, 'resolve_users_parallel',
+            side_effect=lambda ids, *a, **k: {i: names[i] for i in ids if i in (names or {})}))
         mapper_scan.run_mapper_scan()
         stack.close()
-        return published.call_args.args[3]['years']['2026'], asked, saved
+        board, _, _, years = published.call_args.args
+        self.board = {m['osu_id']: m for m in board['mappers']}
+        return years['years']['2026'], asked, saved
 
-    def test_hidden_set_is_remembered_and_counted_once(self):
+    def test_hidden_set_is_remembered_and_counted_once_on_every_board(self):
         cache = mapper_scan.new_cache()
-        hidden = bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1), ('osu', 7)])
+        hidden = bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1), ('osu', 7, 8)])
         first, _, _ = self.run_scan(cache, [hidden])
+        plays = {uid: m['playcount'] for uid, m in self.board.items()}
         again, asked, _ = self.run_scan(cache, [])
         self.assertEqual(first['total_sets'], 3)
         self.assertEqual(again['total_sets'], 3, 'the run that did not re-read the profile keeps it')
         self.assertEqual(again['ranked'][0]['by_mode'], {'osu': 2, 'taiko': 1})
-        self.assertIn(7, [r['osu_id'] for r in again['gds']])
+        self.assertEqual({r['osu_id'] for r in again['gds']}, {2, 3, 7, 8}, 'collaborators are credited')
+        self.assertEqual({uid: m['playcount'] for uid, m in self.board.items()}, plays,
+                         'plays must not come and go with the profile rotation')
         self.assertNotIn(1, asked, 'nothing is missing any more, so the profile is not read again')
 
     def test_profile_with_more_sets_than_the_crawl_found_is_read_again(self):
@@ -103,15 +121,47 @@ class HiddenSetTests(unittest.TestCase):
 
     def test_retry_after_a_failed_publish_does_not_count_twice(self):
         cache = mapper_scan.new_cache()
-        hidden = bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1)])
+        hidden = bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1), ('osu', 7)])
         _, _, state = self.run_scan(cache, [hidden], publish=False)
+        plays = self.board[1]['playcount'], self.board[7]['playcount']
         retried, _, _ = self.run_scan(cache, [], state=state)
         self.assertEqual(retried['total_sets'], 3)
+        self.assertEqual((self.board[1]['playcount'], self.board[7]['playcount']), plays)
+
+    def test_hidden_set_that_search_lists_again_counts_once(self):
+        cache = mapper_scan.new_cache()
+        cache['hidden_sets'][2] = sets()[1]
+        again, _, _ = self.run_scan(cache, [])
+        self.assertEqual(again['total_sets'], 2)
+        self.assertEqual(cache['hidden_sets'], {})
+
+    def test_set_gone_from_a_profile_read_in_full_is_forgotten(self):
+        cache = mapper_scan.new_cache()
+        self.run_scan(cache, [bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1)])])
+        short, _, _ = self.run_scan(cache, [], due=True)
+        self.assertEqual(short['total_sets'], 3, 'a listing that was cut short proves nothing')
+        whole = {**self.ROW, 'profile_ranked_by_mode': {'osu': 2}, 'profile_loved_by_mode': {'osu': 1}}
+        gone, _, _ = self.run_scan(cache, [], due=True, row=whole)
+        self.assertEqual(gone['total_sets'], 2)
+
+    def test_people_known_only_from_hidden_sets_get_their_current_name(self):
+        cache = mapper_scan.new_cache()
+        names = {5: 'Renamed', 7: 'Guest'}
+        self.run_scan(cache, [bset(10, 5, '2026-07-01T00:00:00Z', [('osu', 5), ('osu', 7)])], names=names)
+        again, asked, _ = self.run_scan(cache, [], names=names)
+        self.assertEqual({r['osu_id']: r['username'] for r in again['ranked'] + again['gds']
+                          if r['osu_id'] in names}, names)
+        self.assertIn(5, asked, 'a host with nothing else on the ladder is still re-read')
+
+    def test_authors_read_without_the_owners_endpoint_are_not_remembered(self):
+        cache = mapper_scan.new_cache()
+        self.run_scan(cache, [bset(9, 1, '2026-07-01T00:00:00Z', [('osu', 1)])], mode='none')
+        self.assertEqual(cache['hidden_sets'], {})
 
 
-class NominationYearTests(unittest.TestCase):
-    def test_nominations_follow_the_year_the_set_ranked(self):
-        bns = [{'osu_id': 10, 'username': 'One', 'modes': ['osu'], 'is_current': True}]
+class NominationTests(unittest.TestCase):
+    def scan(self, modes, nominated):
+        bns = [{'osu_id': 10, 'username': 'One', 'modes': modes, 'is_current': True}]
         stored = {}
 
         def save(data, path='leaderboard'):
@@ -121,14 +171,49 @@ class NominationYearTests(unittest.TestCase):
         with mock.patch.object(scan_logic, 'get_token', return_value='token'), \
                 mock.patch.object(global_scan.bn_data, 'get_all_bns', return_value=bns), \
                 mock.patch.object(global_scan, 'load_from_firebase', return_value={}), \
-                mock.patch.object(global_scan, 'fetch_bn_nominations', return_value=sets()), \
+                mock.patch.object(global_scan, 'fetch_bn_nominations', return_value=nominated), \
                 mock.patch.object(global_scan, 'save_to_firebase', side_effect=save), \
                 mock.patch.object(global_scan.time, 'sleep'):
             global_scan.run_global_scan()
-        self.assertEqual({y: s['noms'] for y, s in stored['bn_years']['years'].items()}, {
+        return stored['bn_years']['years']
+
+    def test_nominations_follow_the_year_the_set_ranked(self):
+        years = self.scan([], sets())
+        self.assertEqual({y: s['noms'] for y, s in years.items() if s['noms']}, {
             '2025': [{'osu_id': 10, 'username': 'One', 'by_mode': {'osu': 1}}],
-            '2026': [{'osu_id': 10, 'username': 'One', 'by_mode': {'osu': 3}}],
+            '2026': [{'osu_id': 10, 'username': 'One', 'by_mode': {'osu': 1, 'taiko': 1, 'mania': 1}}],
         })
+        self.assertTrue(all(s['last_scan'] for s in years.values()), 'an empty year is still stamped')
+
+    def test_nominator_who_changed_mode_keeps_old_sets_in_a_mode_they_have(self):
+        years = self.scan(['taiko'], [bset(1, 1, '2018-01-01T00:00:00Z', [('osu', 1)])])
+        self.assertEqual(years['2018']['noms'][0]['by_mode'], {'osu': 1})
+
+    def test_set_repeated_across_pages_counts_once(self):
+        pages = [[{'id': i} for i in range(100)], [{'id': i} for i in range(99, 150)]]
+        answers = [mock.Mock(json=mock.Mock(return_value=p)) for p in pages]
+        with mock.patch.object(global_scan, 'safe_api_get', side_effect=answers), \
+                mock.patch.object(global_scan.time, 'sleep'):
+            self.assertEqual(len(global_scan.fetch_bn_nominations(10, 'token')), 150)
+
+
+class PublishYearsTests(unittest.TestCase):
+    def test_years_land_before_the_board_and_a_failure_keeps_the_old_board(self):
+        for module, publish, path, board in [
+                (mapper_scan, lambda: mapper_scan.publish_mapper_results({}, None, None, {}), 'mapper_years', 'mappers'),
+                (global_scan, lambda: global_scan.publish_scan_results({}, {}, {}), 'bn_years', 'leaderboard')]:
+            for lands in (True, False):
+                order = []
+
+                def save(data, path='leaderboard'):
+                    order.append(path)
+                    return lands or not path.endswith('_years')
+
+                with self.subTest(path=path, lands=lands), \
+                        mock.patch.object(module, 'save_to_firebase', side_effect=save):
+                    self.assertEqual(publish(), lands)
+                    self.assertEqual([p for p in order if p != 'nomination_index'],
+                                     [path, board] if lands else [path])
 
 
 class YearEndpointTests(unittest.TestCase):
@@ -141,14 +226,32 @@ class YearEndpointTests(unittest.TestCase):
         self.load = patch.start()
         self.addCleanup(patch.stop)
 
+    def land(self, scan, year, **data):
+        self.store[web_app.next_path(f'{scan}/years/{year}')] = data
+
     def test_merges_both_scans_and_notices_when_either_lands(self):
-        self.store[web_app.next_path('mapper_years/years/2026')] = {
-            'last_scan': 'b', 'total_sets': 3, 'ranked': [{'osu_id': 1}], 'gds': [{'osu_id': 2}]}
-        self.assertEqual(self.client.get('/api/year/2026').get_json()['noms'], [])
-        self.store[web_app.next_path('bn_years/years/2026')] = {'last_scan': 'a', 'noms': [{'osu_id': 3}]}
-        self.assertEqual(self.client.get('/api/year/2026').get_json(), {
+        self.land('mapper_years', 2026, last_scan='b', total_sets=3, ranked=[{'osu_id': 1}], gds=[{'osu_id': 2}])
+        half = self.client.get('/api/year/2026')
+        self.assertEqual(half.get_json()['noms'], [])
+        self.assertEqual(half.headers['Cache-Control'], 'no-store', 'a missing half is a failed read')
+        self.land('bn_years', 2026, last_scan='a', noms=[{'osu_id': 3}])
+        whole = self.client.get('/api/year/2026')
+        self.assertIn('max-age', whole.headers['Cache-Control'])
+        self.assertEqual(whole.get_json(), {
             'last_scan': ['b', 'a'], 'total_sets': 3,
             'ranked': [{'osu_id': 1}], 'gds': [{'osu_id': 2}], 'noms': [{'osu_id': 3}]})
+        self.land('mapper_years', 2026, last_scan='c', total_sets=4)
+        self.assertEqual(self.client.get('/api/year/2026').get_json()['total_sets'], 4)
+
+    def test_boards_firebase_dropped_for_being_empty_come_back_empty(self):
+        self.land('bn_years', 2026, last_scan='a', noms=[{'osu_id': 3}])
+        self.assertEqual(self.client.get('/api/year/2026').get_json(), {
+            'last_scan': [None, 'a'], 'total_sets': 0, 'ranked': [], 'gds': [], 'noms': [{'osu_id': 3}]})
+
+    def test_years_of_the_same_scan_are_not_mixed_up(self):
+        for year, total in ((2025, 1), (2026, 3)):
+            self.land('mapper_years', year, last_scan='a', total_sets=total)
+        self.assertEqual([self.client.get(f'/api/year/{y}').get_json()['total_sets'] for y in (2025, 2026)], [1, 3])
 
     def test_page_opens(self):
         self.assertEqual(self.client.get('/years').status_code, 200)
@@ -158,10 +261,24 @@ class YearEndpointTests(unittest.TestCase):
         self.assertIsNone(r.get_json())
         self.assertEqual(r.headers['Cache-Control'], 'no-store')
 
-    def test_years_out_of_range_never_reach_the_store(self):
-        for year in (2006, 9999):
-            self.assertEqual(self.client.get(f'/api/year/{year}').status_code, 404)
-        self.load.assert_not_called()
+    def test_serves_the_first_year_to_the_current_one(self):
+        with mock.patch.object(web_app, 'datetime') as clock:
+            clock.now.return_value.year = 2030
+            codes = [self.client.get(f'/api/year/{y}').status_code for y in (2006, 2007, 2030, 2031)]
+        self.assertEqual(codes, [404, 200, 200, 404])
+
+
+class FirebaseHiccupTests(unittest.TestCase):
+    def test_a_failed_read_keeps_the_last_good_copy_and_is_not_hammered(self):
+        with mock.patch.dict(web_app.LEADERBOARD_CACHE, clear=True), \
+                mock.patch.object(web_app.time, 'time') as clock, \
+                mock.patch.object(global_scan, 'load_from_firebase', side_effect=['good', None, 'new']) as load:
+            seen = []
+            for now in (0, 299, 301, 302, 332):
+                clock.return_value = now
+                seen.append(web_app.get_leaderboard_data('x'))
+        self.assertEqual(seen, ['good', 'good', 'good', 'good', 'new'])
+        self.assertEqual(load.call_count, 3)
 
 
 if __name__ == '__main__':

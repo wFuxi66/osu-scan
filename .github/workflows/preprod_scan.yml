@@ -59,6 +59,9 @@ jobs:
     concurrency:
       group: preprod-scan
       cancel-in-progress: false
+      # By default a newer run takes the place of one already waiting, and the nightly - the
+      # only run that reads nominations - would be the one to go.
+      queue: max
 
     env:
       PYTHONUNBUFFERED: "1"
@@ -71,7 +74,7 @@ jobs:
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
       FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
-      # Any other branch fills its own prefix, for the test site, and never the live one.
+      # main fills the live prefix. Every other branch shares `dev`, which the live site never reads.
       FIREBASE_NS: ${{ github.ref_name == 'main' && 'preprod' || 'dev' }}
       # Its own checkpoint and cache, so a preprod run never resumes from the monthly one
       # or inherits its cached owners.

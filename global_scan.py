@@ -81,7 +81,7 @@ def load_from_firebase(path='leaderboard'):
 
 
 def publish_scan_results(result, nomination_index, years=None):
-    """Publish the lookup separately so leaderboard downloads stay small."""
+    """Publish the lookup and the yearly boards separately so leaderboard downloads stay small."""
     if not save_to_firebase(nomination_index, path='nomination_index'):
         return False
     if years is not None and not save_to_firebase(years, path='bn_years'):
@@ -118,6 +118,12 @@ def build_nomination_index(nominations_by_bn, scanned_at):
 
 # What counts towards a year. Loved sets are voted in, and a qualified one can still be pulled.
 RANKED_STATUS = ('ranked', 'approved')
+FIRST_YEAR = 2007   # the year osu! ranked its first mapsets
+
+
+def published_years(tallied, started_at):
+    """Every year the site offers, so an empty one is told apart from one that failed to load."""
+    return sorted({str(y) for y in range(FIRST_YEAR, int(started_at[:4]) + 1)} | set(tallied))
 
 
 def year_rows(tally, names):
@@ -210,7 +216,8 @@ def fetch_bn_nominations(osu_id, token, cancel_event=None, session=None):
         offset += len(data)
         time.sleep(REQUEST_GAP)
 
-    return all_sets
+    # A set nominated between two pages pushes the last one of a page onto the next.
+    return list({s['id']: s for s in all_sets}.values())
 
 def deep_fetch_set(set_id, token, session=None):
     """Deep-fetches a beatmapset to get current_nominations with rate-limit retry."""
@@ -237,6 +244,10 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         if progress_callback:
             progress_callback(msg)
     
+    # The yearly boards carry the moment reading began: a scan that runs past midnight on New
+    # Year's Eve must not claim to have seen the whole year.
+    started_at = datetime.now(timezone.utc).isoformat()
+
     # 1. Get osu! API token
     progress("Authenticating with osu! API...")
     token = scan_logic.get_token()
@@ -324,14 +335,14 @@ def run_global_scan(progress_callback=None, cancel_event=None):
             matched = [m for m in bn_modes if m in eligible]
             if matched:
                 return matched[0]
-            # BN mode not in eligible (old set / data gap) — use BN's primary mode
-            return bn_modes[0]
-        if eligible:
-            return eligible[0]
-        # Last resort: look at the first beatmap's mode
-        beatmaps = bset.get('beatmaps', [])
-        raw = beatmaps[0].get('mode', 'osu') if beatmaps else 'osu'
-        return 'catch' if raw == 'fruits' else raw
+        # Not in eligible: an old set, or a nominator who has since changed mode. The set can
+        # only have been nominated for a mode it contains.
+        present = ['catch' if b.get('mode') == 'fruits' else b.get('mode', 'osu')
+                   for b in bset.get('beatmaps') or []]
+        for mode in [*bn_modes, *eligible]:
+            if mode in present:
+                return mode
+        return (eligible or present or bn_modes or ['osu'])[0]
 
     bn_mode_counts = defaultdict(lambda: defaultdict(int))
     set_mode_bns = defaultdict(lambda: defaultdict(list))
@@ -418,10 +429,11 @@ def run_global_scan(progress_callback=None, cancel_event=None):
     }
     nomination_index = build_nomination_index(bn_nomination_sets, scanned_at)
     bn_names = {uid: bn['username'] for uid, bn in bn_lookup.items()}
-    bn_years = {'last_scan': scanned_at, 'years': {
-        year: {'last_scan': scanned_at, 'noms': year_rows(tally, bn_names)}
-        for year, tally in year_noms.items()}}
+    bn_years = {'last_scan': started_at, 'years': {
+        year: {'last_scan': started_at, 'noms': year_rows(year_noms.get(year, {}), bn_names)}
+        for year in published_years(year_noms, started_at)}}
     if year_noms:
+        # The only sight of these figures for someone without the database credentials.
         latest = max(year_noms)
         progress(f"{latest} noms: " + ', '.join(
             f"{r['username']} {sum(r['by_mode'].values())}"
@@ -443,7 +455,7 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         # The fallback file lands on whatever machine ran the scan, and on a CI runner that
         # machine is about to be deleted. Saying "complete" here is how two hours of work
         # disappear behind a green tick.
-        msg = "Scan finished but its leaderboard and nomination index could not both be published."
+        msg = "Scan finished but its results could not all be published."
         progress(msg)
         return {'error': msg}
 

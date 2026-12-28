@@ -253,15 +253,22 @@ def results_view(cache_id):
 # Server-side cache for leaderboard data (avoids hitting Firebase on every request)
 LEADERBOARD_CACHE = {}
 LEADERBOARD_CACHE_TTL = 300  # 5 minutes
+MISSING_TTL = 30  # how soon to ask again for something Firebase did not return
 
 def get_leaderboard_data(path='leaderboard'):
     """Get leaderboard data with server-side caching."""
     now = time.time()
     entry = LEADERBOARD_CACHE.get(path)
-    if entry and entry['data'] is not None and (now - entry['fetched_at'] < LEADERBOARD_CACHE_TTL):
+    if entry and now < entry['expires_at']:
         return entry['data']
     data = global_scan.load_from_firebase(path)
-    LEADERBOARD_CACHE[path] = {'data': data, 'fetched_at': now}
+    ttl = LEADERBOARD_CACHE_TTL
+    if data is None:
+        # A failed read and an absent path look the same from here. Either way the last good
+        # copy beats a blank board, and asking on every request would tie up the server.
+        data = entry['data'] if entry else None
+        ttl = MISSING_TTL
+    LEADERBOARD_CACHE[path] = {'data': data, 'expires_at': now + ttl}
     return data
 
 @app.route('/leaderboard')
@@ -380,26 +387,23 @@ def host_guests(host_id):
     response.headers['Cache-Control'] = f'public, max-age={LEADERBOARD_CACHE_TTL}'
     return response
 
-FIRST_YEAR = 2007   # the year osu! ranked its first mapsets
-
-
 @app.route('/years')
 def years():
-    return render_template('years.html', first_year=FIRST_YEAR)
+    return render_template('years.html', first_year=global_scan.FIRST_YEAR)
 
 
 @app.route('/api/year/<int:year>')
 @limiter.exempt
 def year_data(year):
-    """One calendar year: sets ranked, guest difficulties and nominations."""
+    """One calendar year: mapsets ranked, sets guested on and nominations."""
     # Bounded, because every path read is kept in the server-side cache.
-    if not FIRST_YEAR <= year <= datetime.now(timezone.utc).year:
+    if not global_scan.FIRST_YEAR <= year <= datetime.now(timezone.utc).year:
         return jsonify({'error': 'No such year'}), 404
     mapped = get_leaderboard_data(next_path(f'mapper_years/years/{year}')) or {}
     nominated = get_leaderboard_data(next_path(f'bn_years/years/{year}')) or {}
     if not mapped and not nominated:
         return gzipped_json(None, f'year:{year}')
-    return gzipped_json({
+    response = gzipped_json({
         # Two scans feed this, so both stamps make the version the gzip cache compares.
         'last_scan': [mapped.get('last_scan'), nominated.get('last_scan')],
         'total_sets': mapped.get('total_sets') or 0,
@@ -407,6 +411,10 @@ def year_data(year):
         'gds': mapped.get('gds') or [],
         'noms': nominated.get('noms') or [],
     }, f'year:{year}')
+    if not mapped or not nominated:
+        # The scans publish every year, empty or not, so a missing half is a failed read.
+        response.headers['Cache-Control'] = 'no-store'
+    return response
 
 # The scans run in GitHub Actions ("Site Scan"), which is where they belong: hours of API
 # calls, a checkpoint between attempts, and a cache that survives the run. The web service

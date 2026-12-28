@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=2) }}">
     <script>
         // Applied before first paint, so the chosen theme never flashes the other one.
         try {
@@ -24,7 +24,7 @@
 <body>
     <header class="topbar">
         <div class="shell">
-            <a class="brand" href="/">
+            <a class="brand" href="/" aria-label="osu!scan">
                 <img class="mark mark-dark" src="{{ url_for('static', filename='favicon.png') }}" alt="" width="28"
                     height="28">
                 <img class="mark mark-light" src="{{ url_for('static', filename='mark-ink.png') }}" alt="" width="28"

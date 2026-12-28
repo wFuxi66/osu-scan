@@ -89,6 +89,7 @@ class AuthorIndexTests(unittest.TestCase):
             upgraded = mapper_scan.load_cache(path)
             self.assertEqual(upgraded['owners'], self.owners)
             self.assertEqual(upgraded['runs'], 3)
+            self.assertEqual(upgraded['hidden_sets'], {})
             mapper_scan.record_author_sets(upgraded, [self.bset], self.owners)
             mapper_scan.save_cache(upgraded, path)
             restored = mapper_scan.load_cache(path)
