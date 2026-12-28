@@ -244,6 +244,7 @@ def results_view(cache_id):
                            user_id=data.get('user_id'),
                            leaderboard=data['leaderboard'],
                            title_prefix=data['title_prefix'],
+                           art={e['mapper_id']: covers().get(str(e['mapper_id'])) for e in data['leaderboard']},
                            sets_read=data.get('sets_read'),
                            unread_sets=data.get('unread_sets'),
                            listing_truncated=data.get('listing_truncated'))
@@ -396,9 +397,70 @@ def host_guests(host_id):
     response.headers['Cache-Control'] = f'public, max-age={LEADERBOARD_CACHE_TTL}'
     return response
 
+def covers():
+    return (get_leaderboard_data(next_path('mapper_art')) or {}).get('maps') or {}
+
+
+def featured_year():
+    """The year the site opens on: through January, the one that just ended."""
+    now = datetime.now(timezone.utc)
+    return now.year - 1 if now.month == 1 else now.year
+
+
+def person(row, value, art=None):
+    return {'id': row['osu_id'], 'name': row['username'], 'v': value, 'art': row.get('map') or art}
+
+
+def home_payload(year, mapped, nominated, ladder, nominators, art):
+    """The few names the home page shows, so that it need not download whole boards."""
+    def top(rows):
+        return [person(r, sum(r['by_mode'].values())) for r in (rows or [])[:5]]
+
+    mappers, bns, duos = (ladder.get('mappers') or [], nominators.get('top_bns') or [],
+                          nominators.get('duos') or [])
+    all_time = []
+    for board, value in [
+            ('mappers', lambda m: m.get('playcount') or 0),
+            ('sets', lambda m: sum(m.get(f'profile_{k}_sets') or 0 for k in ('ranked', 'loved', 'guest'))),
+            ('favs', lambda m: m.get('own_favs') or 0),
+            ('subs', lambda m: m.get('profile_mapping_subs') or 0)]:
+        best = max(mappers, key=value, default=None)
+        if best and value(best):
+            all_time.append({'board': board, **person(best, value(best), art.get(str(best['osu_id'])))})
+    if bns:
+        all_time.append({'board': 'bns', **person(bns[0], bns[0]['total'], art.get(str(bns[0]['osu_id'])))})
+    if duos:
+        d, maps = duos[0], {b['osu_id']: b.get('map') for b in bns}
+        all_time.append({'board': 'duos', 'id': d['bn1_id'], 'name1': d['bn1_name'], 'id2': d['bn2_id'],
+                         'name2': d['bn2_name'], 'v': d['count'],
+                         # The second of the pair: the first is often the top nominator again.
+                         'art': maps.get(d['bn2_id']) or maps.get(d['bn1_id'])})
+    stamps = [s['last_scan'] for s in (mapped, nominated) if s.get('last_scan')]
+    return {'year': year, 'over': bool(stamps) and min(stamps)[:4] > str(year),
+            'boards': {'ranked': top(mapped.get('ranked')), 'gds': top(mapped.get('gds')),
+                       'noms': top(nominated.get('noms'))},
+            'all_time': all_time}
+
+
+@app.route('/api/home')
+@limiter.exempt
+def home_data():
+    year = featured_year()
+    parts = [get_leaderboard_data(next_path(p)) or {} for p in
+             (f'mapper_years/years/{year}', f'bn_years/years/{year}', 'mappers', 'leaderboard')]
+    version = [year, bool(covers()), *(p.get(k) for p in parts for k in ('last_scan', 'published'))]
+    cached = GZIP_CACHE.get('home')
+    payload = home_payload(year, *parts, covers()) if not cached or cached['version'] != version else True
+    response = gzipped_json(payload, 'home', version=version)
+    if not all(parts):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @app.route('/years')
 def years():
-    return render_template('years.html', first_year=global_scan.FIRST_YEAR)
+    return render_template('years.html', first_year=global_scan.FIRST_YEAR,
+                           last_year=datetime.now(timezone.utc).year, featured=featured_year())
 
 
 @app.route('/api/year/<int:year>')

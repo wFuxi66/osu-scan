@@ -1,323 +1,110 @@
 {% extends "base.html" %}
+{% from "_scene.html" import scene %}
 {% set page = 'years' %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
-{% block head %}
-<style>
-    /* Here rather than in style.css, which browsers keep for a day: the page would open bare. */
-    body { overflow-x: clip; }
-
-    .year-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 40px; padding: 34px 0 20px; }
-    .year-head h1 { margin: 0 0 0 -.04em; font-stretch: 125%; font-weight: 800; font-size: clamp(84px, 15vw, 176px); line-height: .82; letter-spacing: -.04em; }
-    .year-head p { margin: 0; max-width: 34ch; font-size: 17px; color: var(--mute); text-wrap: balance; }
-
-    .years { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-bottom: 14px; }
-    .years::-webkit-scrollbar { display: none; }
-    /* Grown to fill the row, so on a desktop every year is in sight with nothing to scroll. */
-    .years button { flex: 1 0 auto; border: 0; background: none; color: var(--faint); font: inherit; font-weight: 600;
-        font-size: 15px; padding: 9px 8px; border-radius: 999px; cursor: pointer; }
-    .years button:hover { color: var(--ink); background: var(--sunk); }
-    .years button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-    .years button:focus-visible { outline-offset: -3px; border-radius: 999px; }
-
-    /* One board is one slider. Its thickness is the count, so the drop from first place is
-       something you see before you read a number. */
-    .combo { --c: var(--pink); position: relative; margin-top: 34px; }
-    .combo.gds { --c: var(--mania); }
-    .combo.noms { --c: var(--taiko); }
-    .combo-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-    .combo h2 { margin: 0; font-stretch: 118%; font-weight: 700; font-size: clamp(20px, 2.6vw, 27px); line-height: 1.15; letter-spacing: -.015em; }
-    .field { position: relative; margin: 0; padding: 0; list-style: none; }
-    .field svg { position: absolute; top: 0; left: calc(50% - 50vw); width: 100vw; height: 100%; pointer-events: none; }
-    .edge { fill: var(--c); }
-    .track { fill: color-mix(in srgb, var(--c) 24%, var(--paper)); }
-    .core { fill: color-mix(in srgb, var(--c) 40%, var(--paper)); }
-
-    .note-hit { position: absolute; width: 0; height: 0; }
-    .hit { position: absolute; left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; }
-    .hit .face { width: 100%; height: 100%; border-radius: 50%; border: clamp(3px, calc(var(--r) * .07), 5px) solid #fff; background: var(--c); color: #fff;
-        font-size: calc(var(--r) * .7); }
-    .hit .combo-n { position: absolute; left: -5px; top: -5px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center;
-        background: #fff; color: #1b1630; font-stretch: 118%; font-weight: 800; font-size: 14px; line-height: 1; }
-    .first .hit .combo-n { min-width: 38px; height: 38px; font-size: 21px; left: 2px; top: 2px; }
-    /* The approach circle: closes on every note in order when a year opens, and again under the pointer. */
-    .hit::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--c); opacity: 0; pointer-events: none; }
-    .opening .hit::after { animation: approach .62s cubic-bezier(.2, .7, .3, 1) calc(var(--i) * 75ms) backwards; }
-    .note-hit:hover .hit::after, .hit:focus-visible::after { animation: approach .45s cubic-bezier(.2, .7, .3, 1); }
-    @keyframes approach { from { transform: scale(2.5); opacity: 0; } 70% { transform: scale(1); opacity: 1; } to { transform: scale(1); opacity: 0; } }
-
-    .tag { position: absolute; top: calc(var(--r) + 13px); left: 0; transform: translateX(-50%); width: var(--w); text-align: center; line-height: 1.25; }
-    .tag b { display: block; font-stretch: 125%; font-weight: 800; font-size: 21px; letter-spacing: -.02em; }
-    .tag a { display: block; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tag a:hover { color: var(--c); }
-    .first .tag b { font-size: 34px; line-height: 1.05; }
-    .first .tag a { font-size: 18px; font-weight: 700; }
-
-    .all { flex: none; border: 0; background: none; color: var(--mute); font: inherit; font-size: 14.5px; font-weight: 500; padding: 8px 0; cursor: pointer;
-        text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
-    .all:hover { color: var(--ink); text-decoration-color: currentColor; }
-    .combo .list { margin-top: 10px; }
-    .found { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
-    .found .row { grid-template-columns: 40px 36px minmax(0, 1fr) auto; gap: 0 10px; padding: 10px 14px; }
-    .found .blank { padding: 26px 16px; }
-    .more { display: block; width: 100%; border: 0; background: var(--sunk); color: var(--mute); font: inherit; font-size: 14px; padding: 12px; cursor: pointer; }
-    .more:hover { color: var(--ink); }
-    .years + .controls { padding-bottom: 0; }
-    .note { margin-top: 44px; }
-
-    @media (max-width: 960px) {
-        .years button { padding: 9px 12px; }
-        .found { grid-template-columns: minmax(0, 1fr); }
-        .year-head { padding-top: 26px; }
-        /* The slider turns downwards and the names sit beside it. */
-        .tag, .first .tag { top: 0; left: calc(var(--side) * 1px); transform: translateY(-50%); text-align: left; width: max-content; max-width: 54vw; }
-        .found .row .modes { display: none; }
-        .tag a { font-size: 16px; }
-    }
-    /* A tablet has the width for the three sliders to run down side by side. */
-    @media (min-width: 740px) and (max-width: 960px) {
-        #board:not(:has(.found)) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 18px; }
-        .combo-head { display: block; }
-        .combo h2 { min-height: 2.3em; }
-        .tag, .first .tag { max-width: calc((100vw - 99px) / 3 - 138px); }
-        .tag a, .first .tag a { font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
-        .combo .row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 0 8px; padding: 10px 12px; }
-        .combo .row .face, .combo .row .modes { display: none; }
-    }
-</style>
-{% endblock %}
-
 {% block content %}
-<section class="year-head">
-    <h1 id="title"></h1>
-    <p id="desc" role="status"></p>
-</section>
+{% call(part) scene() %}
+{% if part == 'head' %}
+<h1 id="title">{{ featured }} in mapping</h1>
+<p class="sub"><span id="desc"></span> <button type="button" id="open-notes">How it counts</button></p>
+<div class="slant" role="tablist" id="tabs"></div>
+{% elif part == 'filters' %}
+<div class="seg on-mode" id="mode"></div>
+{% elif part == 'below' %}
+<nav class="timeline" id="years" aria-label="Year"></nav>
+{% endif %}
+{% endcall %}
 
-<div class="years" id="years" role="group" aria-label="Year"></div>
-<div class="controls">
-    <div class="seg on-mode" id="mode-seg" role="group" aria-label="Mode"></div>
-    <div class="search">
-        <input type="text" id="q" autocomplete="off" spellcheck="false" placeholder="Find yourself, or anyone else"
-            aria-label="Find someone">
-    </div>
-</div>
-
-<div id="board"></div>
-
-<details class="note">
-    <summary>How a year counts</summary>
-    <p>A mapset belongs to the year it was ranked in, UTC. Loved and qualified sets do not count. Each one counts under
-        a single mode: the one its host made the most difficulties in.</p>
-    <p>Guest difficulties count once per mapset, as on an osu! profile: three on the same set are one. A difficulty made
-        by several mappers counts for each of them, except the host of the set, who cannot be a guest on it.</p>
-    <p>osu! does not publish the date of a nomination, only the sets someone nominated. Each one counts in the year
-        its set was ranked, for every nominator on it.</p>
-    <p>Equal counts share the same rank.</p>
-</details>
+<dialog id="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">How a year counts</h2>
+    <p>A mapset belongs to the year it ranked in, UTC. Loved and qualified sets do not count here.</p>
+    <p>Guest difficulties count once per mapset, as on an osu! profile: three on the same set are one. Everyone on a
+        collab gets it, except the host of the set.</p>
+    <p>A nomination counts in the year its set ranked, not on the day it was given. The first year, 2007, is incomplete:
+        osu! rarely recorded nominators back then.</p>
+    <p>A set counts under one mode, and equal counts share a rank.</p>
+    <button class="btn" type="button" data-close>Close</button>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    {% include '_people.js' %}
+    {% include '_stage.js' %}
 
-    const FIRST = {{ first_year }};
-    const BOARDS = {
-        ranked: 'Most mapsets ranked',
-        gds: 'Most guest difficulties',
-        noms: 'Most nominations',
-    };
-    const KEYS = Object.keys(BOARDS);
-    const ON_SLIDER = 8, PER_PAGE = 50;
-
-    const now = new Date(), thisYear = now.getUTCFullYear();
-    // January looks back: the year everyone wants then is the one that just closed.
-    const latest = now.getUTCMonth() === 0 ? thisYear - 1 : thisYear;
-
-    const $ = id => document.getElementById(id);
+    const FIRST = {{ first_year }}, LAST = {{ last_year }};
+    // [tab, unit, which of the two scans it comes from]
+    const BOARDS = { ranked: ['Mapsets ranked', 'mapsets', 0], gds: ['Guest difficulties', 'guest sets', 0], noms: ['Nominations', 'nominations', 1] };
     const params = new URLSearchParams(location.search);
-    const asked = Number(params.get('year'));
-    let year = Number.isInteger(asked) && asked >= FIRST && asked <= thisYear ? asked : latest;
+    const linkedYear = Number(params.get('year'));
+    let year = linkedYear >= FIRST && linkedYear <= LAST ? linkedYear : {{ featured }};
+    let board = BOARDS[params.get('board')] ? params.get('board') : 'ranked';
     let mode = MODES.some(([k]) => k === params.get('mode')) ? params.get('mode') : 'all';
     let query = '';
-    let shown = {};      // board -> how many rows of its full list are open
-    const data = {};     // year -> payload, or 'loading' / 'failed'
+    const loaded = {};              // year -> its data, 'loading' or 'failed'
 
-    function rowsOf(board) {
-        const rows = data[year][board].map(r => ({
-            id: r.osu_id, name: r.username, by_mode: r.by_mode,
-            value: mode === 'all' ? Object.values(r.by_mode).reduce((a, b) => a + b, 0) : r.by_mode[mode] || 0,
-        })).filter(r => r.value > 0).sort((a, b) => b.value - a.value);
-        rows.forEach((r, i) => r.rank = i && r.value === rows[i - 1].value ? rows[i - 1].rank : i + 1);
-        return rows;
-    }
+    const rowsOf = (data, b) => rankAll(data[b].map(m => ({
+        id: m.osu_id, name: m.username, art: m.map, v: mode === 'all' ? sumModes(m.by_mode) : m.by_mode[mode] || 0,
+    })).filter(r => r.v));
 
-    const icons = r => mode !== 'all' ? '' : `<span class="modes">${Object.keys(r.by_mode).map(glyph).join('')}</span>`;
-    const row = r => `<div class="row${r.rank <= 3 ? ` top r${r.rank}` : ''}"><span class="rank">${r.rank}</span>`
-        + `${face(r.id, r.name, 'face')}<span class="who">${nameCell(r.id, r.name)}${icons(r)}</span>`
-        + `<span class="n">${num(r.value)}</span></div>`;
-
-    function list(b, rows, n) {
-        return `<div class="list">${rows.slice(0, n).map(row).join('')}`
-            + (rows.length > n ? `<button class="more" type="button" data-more="${b}">Show more</button>` : '') + '</div>';
-    }
-
-    /* ---------------- the slider ---------------- */
-
-    // Notes are placed along a wave, each as wide as its count; `down` turns the whole thing for a phone.
-    function place(rows, width, down, phase) {
-        const top = rows.slice(0, ON_SLIDER), best = top[0].value;
-        const max = down ? 50 : 66, min = down ? 22 : 24, gap = down ? 26 : 30;
-        let r = top.map(x => Math.max(min, max * x.value / best));
-        if (!down) {
-            // Early years are flat: eight notes of nearly the same size have to share the width.
-            const room = width - gap * top.length - 20, need = r.reduce((a, b) => a + 2 * b, 0);
-            if (need > room) r = r.map(x => x * room / need);
-        }
-        const amp = down ? 12 : 26;
-        const across = s => amp * Math.sin(phase + s / (down ? 95 : 175));
-        const spare = down ? 0 : Math.min(70, Math.max(0, width - 20 - r.reduce((a, b) => a + 2 * b, 0) - gap * top.length) / top.length);
-        let s = 6;
-        const notes = top.map((x, i) => {
-            s += r[i];
-            const note = { ...x, r: r[i], s, c: 0, w: 2 * r[i] + gap + spare };
-            s += r[i] + gap + spare;
-            return note;
-        });
-        const mid = max + amp + 8;
-        notes.forEach(n => n.c = mid + across(n.s));
-        return { notes, mid, across, end: s, height: down ? s + 6 : 2 * mid + 74 };
-    }
-
-    // The outline of the body, `shrink`/`scale` giving the layers inside it.
-    function ribbon({ notes, mid, across }, stop, down, off, shrink, scale) {
-        const width = s => {
-            let i = notes.findIndex(n => n.s > s);
-            if (i === 0) return notes[0].r;
-            const last = notes[notes.length - 1];
-            const [a, b] = i < 0 ? [last, { s: Math.max(stop, last.s + 1), r: Math.min(last.r, 9) }] : [notes[i - 1], notes[i]];
-            const t = Math.min(1, (s - a.s) / (b.s - a.s)), e = t * t * (3 - 2 * t);
-            return a.r + (b.r - a.r) * e;
-        };
-        const left = [], right = [], from = notes[0].s;
-        const at = (s, c) => down ? `${c.toFixed(1)} ${s.toFixed(1)}` : `${(s + off).toFixed(1)} ${c.toFixed(1)}`;
-        for (let s = from; s <= stop; s += 5) {
-            const slope = across(s + 1) - across(s), len = Math.hypot(1, slope), c = mid + across(s);
-            const h = Math.max(0, (width(s) - shrink) * scale);
-            left.push(at(s + slope / len * h, c - h / len));
-            right.push(at(s - slope / len * h, c + h / len));
-        }
-        const h = Math.max(0, (notes[0].r - shrink) * scale), cap = down ? 1 : 0;
-        return `M${left.join('L')}L${right.reverse().join('L')}A${h.toFixed(1)} ${h.toFixed(1)} 0 0 ${1 - cap} ${left[0]}Z`;
-    }
-
-    function slider(b, rows, k) {
-        const down = innerWidth <= 960, width = $('board').clientWidth;
-        const plan = place(rows, width, down, [0.4, 2.6, 4.4][k]);
-        const last = plan.notes[plan.notes.length - 1];
-        const off = down ? 0 : (document.documentElement.clientWidth - width) / 2;
-        // The tail runs off the screen towards everyone else, or stops when there is nobody left.
-        const stop = rows.length <= ON_SLIDER ? last.s + 1 : down ? plan.end + 40 : width + off + 20;
-        const height = down ? plan.height + (rows.length > ON_SLIDER ? 34 : 0) : plan.height;
-        const body = [['edge', 0, 1], ['track', 4, 1], ['core', 4, .5]].map(([cls, shrink, scale]) =>
-            `<path class="${cls}" d="${ribbon(plan, stop, down, off, shrink, scale)}"/>`).join('');
-        return `<ol class="field" style="height:${height}px"><svg aria-hidden="true"${down ? ' style="left:0;width:100%"' : ''}>${body}</svg>`
-            + plan.notes.map((n, i) => {
-                const [x, y] = down ? [n.c, n.s] : [n.s, n.c];
-                return `<li class="note-hit${n.rank === 1 ? ' first' : ''}" style="left:${x}px;top:${y}px;--r:${n.r}px;--i:${i + k * 3};`
-                    + `--w:${n.w}px;--side:${plan.mid * 2 - n.c - 4}"><span class="hit">${face(n.id, n.name, 'face')}`
-                    + `<span class="combo-n">${n.rank}</span></span>`
-                    + `<span class="tag"><b>${num(n.value)}</b>${nameCell(n.id, n.name)}</span></li>`;
-            }).join('') + '</ol>';
-    }
-
-    /* ---------------- render ---------------- */
-
-    function describe(d) {
+    function summary(d) {
         if (!d.last_scan[0]) return '';
-        const stamps = d.last_scan.filter(Boolean).map(s => s.slice(0, 10)).sort();
-        // Only a scan that began after the year closed has seen all of it.
-        const closed = stamps[0].slice(0, 4) > String(year);
-        return `${num(d.total_sets)} mapsets ranked by ${num(d.ranked.length)} mappers`
-            + (closed ? '.' : ` so far, as of ${new Date(stamps[0]).toLocaleDateString('en-GB',
-                { day: 'numeric', month: 'long', timeZone: 'UTC' })}.`);
+        const oldest = d.last_scan.filter(Boolean).sort((a, b) => stamp(a) - stamp(b))[0];
+        const over = stamp(oldest).getUTCFullYear() > year;
+        return `${num(d.total_sets)} mapsets ranked by ${num(d.ranked.length)} mappers${over ? '.' : ` so far, as of ${day(oldest)}.`}`;
     }
 
-    // The first stamp is the mapper scan's, which fills two boards; the second the nominators'.
-    const missing = b => !data[year].last_scan[b === 'noms' ? 1 : 0];
-    const nobody = b => missing(b) ? 'This board could not be loaded. Try again in a few minutes.'
-        : `Nobody in ${year}${mode === 'all' ? '' : ` in ${MODE_NAMES[mode]}`}.`;
+    function render() {
+        const d = loaded[year], [, unit, scan] = BOARDS[board];
+        $('title').textContent = `${year} in mapping`;
+        $('desc').textContent = d?.last_scan ? summary(d) : '';
+        $('tabs').innerHTML = tabs(Object.entries(BOARDS).map(([k, b]) => [k, b[0]]), board);
+        $('mode').innerHTML = choices(MODES, mode, modeIcon);
+        const p = new URLSearchParams({ year, board });
+        if (mode !== 'all') p.set('mode', mode);
+        history.replaceState(null, '', `${location.pathname}?${p}`);
 
-    function render(opening) {
-        for (const [id, on] of [['years', String(year)], ['mode-seg', mode]])
-            for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.dataset.k === on));
-        $('title').textContent = year;
-        const d = data[year];
-        if (d === 'loading' || d === 'failed') {
-            $('desc').textContent = d === 'loading' ? `Loading ${year}…`
-                : year === thisYear ? `Nothing to show for ${year} yet.`
-                : `${year} could not be loaded. Try again in a few minutes.`;
-            $('board').innerHTML = '';
-            return;
+        if (d === 'loading' || !d) return Stage.message('Loading the year…');
+        // The scans stamp every year they publish, so a missing stamp is a failed read.
+        if (d === 'failed' || !d.last_scan[scan]) {
+            return Stage.message('This board could not be loaded. <button class="btn main" type="button" onclick="load()">Try again</button>');
         }
-        $('desc').textContent = describe(d);
-        $('board').innerHTML = query ? `<div class="found">${KEYS.map(b => {
-            const rows = rowsOf(b).filter(r => r.name.toLowerCase().includes(query));
-            return `<section class="combo ${b}"><h2>${BOARDS[b]}</h2>${rows.length ? list(b, rows, shown[b] || 10)
-                : `<div class="list"><div class="blank">${missing(b) ? nobody(b) : 'Not on this board.'}</div></div>`}</section>`;
-        }).join('')}</div>` : KEYS.map((b, k) => {
-            const rows = rowsOf(b), open = shown[b];
-            return `<section class="combo ${b}"><div class="combo-head"><h2>${BOARDS[b]}</h2>`
-                + (rows.length > ON_SLIDER ? `<button class="all" type="button" data-all="${b}" aria-expanded="${!!open}">`
-                    + `${open ? 'Close the list' : `See all ${num(rows.length)}`}</button>` : '') + '</div>'
-                + (rows.length ? slider(b, rows, k) : `<div class="blank">${nobody(b)}</div>`)
-                + (open ? list(b, rows, open) : '') + '</section>';
-        }).join('');
-        $('board').classList.toggle('opening', opening === true);
+        const boards = Object.fromEntries(Object.keys(BOARDS).map(b => [b, rowsOf(d, b)]));
+        Stage.show(matching(boards[board], query), {
+            unit, total: boards[board].length, where: ` in ${year}`,
+            facts: r => Object.keys(BOARDS).filter(b => b !== board).flatMap(b => {
+                const row = boards[b].find(x => x.id === r.id);
+                return row ? [[BOARDS[b][1], num(row.v), ordinal(row.rank)]] : [];
+            }),
+            empty: query ? `Nobody here matches <b>${esc(query)}</b>.` : `Nobody yet in ${year}.`,
+        });
     }
 
     function load() {
-        const p = new URLSearchParams({ year });
-        if (mode !== 'all') p.set('mode', mode);
-        history.replaceState(null, '', `${location.pathname}?${p}`);
         const y = year;
-        if (!data[y] || data[y] === 'failed') {
-            data[y] = 'loading';
-            fetch(`/api/year/${y}`).then(r => r.json())
-                .then(d => { data[y] = d && d.ranked ? d : 'failed'; }).catch(() => { data[y] = 'failed'; })
-                .finally(() => { if (y === year) render(true); });
+        if (!loaded[y]?.last_scan?.every(Boolean)) {
+            loaded[y] = 'loading';
+            getJSON(`/api/year/${y}`).then(d => loaded[y] = d || 'failed', () => loaded[y] = 'failed')
+                .then(() => { if (y === year) render(); });
         }
-        render(true);
+        render();
     }
 
-    const buttons = (id, items) => $(id).innerHTML = items.map(([k, l]) =>
-        `<button type="button" data-k="${k}">${l}</button>`).join('');
-    buttons('years', Array.from({ length: thisYear - FIRST + 1 }, (_, i) => [thisYear - i, thisYear - i]));
-    buttons('mode-seg', MODES);
-
-    const pick = (id, set) => $(id).onclick = e => {
-        const b = e.target.closest('button');
-        if (b) { shown = {}; set(b.dataset.k); load(); }
-    };
-    pick('years', k => year = Number(k));
-    pick('mode-seg', k => mode = k);
-    $('q').oninput = e => { query = e.target.value.trim().toLowerCase(); shown = {}; render(); };
-    $('board').onclick = e => {
-        const b = e.target.closest('[data-all], [data-more]');
-        if (!b) return;
-        const { all, more } = b.dataset;
-        if (all) shown[all] = shown[all] ? 0 : PER_PAGE;
-        else shown[more] = (shown[more] || 10) + PER_PAGE;
-        render();
-        // The button just pressed was rebuilt with the rest, so the keyboard goes back to it.
-        document.querySelector(all ? `[data-all="${all}"]` : `[data-more="${more}"]`)?.focus({ preventScroll: true });
-    };
-    let wide = innerWidth;
-    addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; render(); } });
-    load();
-    // Once the real font has set the widths, or the strip stops short of the year.
-    document.fonts.ready.then(() => {
-        const strip = $('years'), on = strip.querySelector('[aria-pressed="true"]');
-        strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
-    });
+    $('years').innerHTML = Array.from({ length: LAST - FIRST + 1 }, (_, i) => LAST - i).map(y =>
+        `<button type="button" data-k="${y}"><span>${y}</span></button>`).join('');
+    function goTo(y) {
+        year = y;
+        for (const b of $('years').children) {
+            b.setAttribute('aria-pressed', String(Number(b.dataset.k) === y));
+            if (Number(b.dataset.k) === y) $('years').scrollLeft = b.offsetLeft - ($('years').clientWidth - b.offsetWidth) / 2;
+        }
+        load();
+    }
+    onPick('years', k => goTo(Number(k)));
+    onPick('tabs', k => { board = k; render(); });
+    onPick('mode', k => { mode = k; render(); });
+    $('q').oninput = e => { query = e.target.value.trim().toLowerCase(); render(); };
+    $('open-notes').onclick = () => $('notes').showModal();
+    goTo(year);
 </script>
 {% endblock %}

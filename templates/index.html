@@ -2,97 +2,60 @@
 {% set page = 'scan' %}
 {% block title %}osu!scan — who maps with you{% endblock %}
 
-{% block head %}
-{# The boards are two large payloads fetched on arrival, which is a wait nobody asked for.
-   Pulling them at idle priority while someone types a username means /leaderboard finds
-   them in the cache. Worth nothing without the Cache-Control those endpoints send. #}
-<link rel="prefetch" href="{{ url_for('leaderboard_data') }}" as="fetch">
-<link rel="prefetch" href="{{ url_for('mappers_data') }}" as="fetch">
-{% endblock %}
-
 {% block content %}
-<section class="hero">
-    <div class="hero-lead">
-        <h1 class="wide">Find out who you really map with.</h1>
-        <p>Point it at a mapper and it reads every ranked set they touched, then ranks the people
-            behind them: the guest mappers, the hosts, the nominators.</p>
-    </div>
-
-    <div class="hero-extra">
-        <p class="lede-more">Nothing to install and no account needed. A scan takes a few
-            seconds to a couple of minutes, depending on how much they have mapped.</p>
-
-        <nav class="hero-links" aria-label="Global leaderboards">
-            <span>Or look at everyone at once</span>
-            <a href="/leaderboard?board=bns">Top nominators</a>
-            <a href="/leaderboard?board=duos">Nominator duos</a>
-            <a href="/leaderboard?board=mappers">Most played mappers</a>
-            <a href="/leaderboard?board=sets">Most ranked sets</a>
-            <a href="/leaderboard?board=favs">Most favourited</a>
-            <a href="/leaderboard?board=subs">Most subscribed</a>
-        </nav>
-    </div>
-
-    <form class="scanbox" id="scanform" autocomplete="off">
-        <div class="sigil">
-            <img class="mark-dark" src="{{ url_for('static', filename='favicon.png') }}" alt="" width="74"
-                height="74">
-            <img class="mark-light" src="{{ url_for('static', filename='mark-ink.png') }}" alt="" width="74"
-                height="74">
-            <b>osu<em>!</em>scan</b>
+<div class="scene">
+    <div class="backdrop" id="backdrop"></div>
+    <div class="poster" id="poster"></div>
+    <form class="home" id="scanform" autocomplete="off">
+        <div class="pitch">
+            <h1>Find out who you really map with.</h1>
+            <p class="say">Type a mapper’s name to rank the people behind their maps: guest mappers, hosts and
+                nominators. No account needed.</p>
+            <div class="ask">
+                <input type="text" id="who" name="username" placeholder="Username or user ID" required
+                    aria-label="Username or user ID">
+                <button type="submit" id="go"><span>Start scan</span></button>
+            </div>
+            <div class="busy" id="progress" hidden>
+                <span id="progress-msg" role="status">Starting…</span><i></i>
+                <button class="btn" type="button" id="stop">Cancel</button>
+            </div>
+            <p class="notice" id="alert" role="alert" hidden></p>
         </div>
-
-        <div class="namefield">
-        <input type="text" id="who" name="username" placeholder="Username or user ID" required
-            aria-label="Username or user ID">
-        <button class="btn" type="submit" id="go">Start scan</button>
-    </div>
-
-    <div class="modes-grid" role="radiogroup" aria-label="What to look up">
-        <label class="pick">
-            <input type="radio" name="mode" value="gd" checked>
-            <strong>Who guest-mapped for me</strong>
-            <span>The mappers who made the most difficulties on sets you host.</span>
-        </label>
-        <label class="pick">
-            <input type="radio" name="mode" value="gd_hosts">
-            <strong>Who I guest-mapped for</strong>
-            <span>The hosts whose sets you turn up on most often.</span>
-        </label>
-        <label class="pick">
-            <input type="radio" name="mode" value="nominators">
-            <strong>Who nominated me</strong>
-            <span>The nominators who pushed the most of your sets to ranked.</span>
-        </label>
-        <label class="pick">
-            <input type="radio" name="mode" value="bn">
-            <strong>Who a nominator favours</strong>
-            <span>Enter a nominator instead: the mappers they sign off on most.</span>
-        </label>
-    </div>
-
-    <div class="progress" id="progress" hidden>
-        <div class="bar"><i></i></div>
-        <p id="progress-msg">Starting…</p>
-        <div class="actions">
-            <button class="btn-ghost" type="button" id="stop">Cancel scan</button>
-        </div>
-    </div>
-
-        <div class="alert" id="alert" hidden></div>
+        <fieldset class="menu" aria-label="What to look up">
+            <label><input type="radio" name="mode" value="gd" checked><span><b>Who guest-mapped for me</b>
+                    <small>The mappers who turn up on the most sets you host.</small></span></label>
+            <label><input type="radio" name="mode" value="gd_hosts"><span><b>Who I guest-mapped for</b>
+                    <small>The hosts whose sets you turn up on most often.</small></span></label>
+            <label><input type="radio" name="mode" value="nominators"><span><b>Who nominated me</b>
+                    <small>The nominators who pushed the most of your sets to ranked.</small></span></label>
+            <label><input type="radio" name="mode" value="bn"><span><b>Who a nominator favours</b>
+                    <small>Enter a nominator instead: the mappers they sign off on most.</small></span></label>
+        </fieldset>
     </form>
+    <p class="credit" id="credit"></p>
+</div>
+<section class="lineup" id="year" hidden>
+    <h2></h2>
+    <div class="slices"></div>
+</section>
+<section class="lineup small" id="all-time" hidden>
+    <h2>All time</h2>
+    <div class="slices"></div>
 </section>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    const form = document.getElementById('scanform');
-    const go = document.getElementById('go');
-    const who = document.getElementById('who');
-    const progress = document.getElementById('progress');
-    const msg = document.getElementById('progress-msg');
-    const alertBox = document.getElementById('alert');
-    const stop = document.getElementById('stop');
+    {% include '_people.js' %}
+
+    const form = $('scanform');
+    const go = $('go');
+    const who = $('who');
+    const progress = $('progress');
+    const msg = $('progress-msg');
+    const alertBox = $('alert');
+    const stop = $('stop');
     let jobId = null, polling = null;
 
     function fail(text) {
@@ -100,7 +63,7 @@
         alertBox.hidden = false;
         progress.hidden = true;
         go.disabled = false;
-        go.textContent = 'Start scan';
+        go.firstElementChild.textContent = 'Start scan';
     }
 
     function stopPolling() {
@@ -116,7 +79,7 @@
         progress.hidden = false;
         msg.textContent = 'Starting…';
         go.disabled = true;
-        go.textContent = 'Scanning…';
+        go.firstElementChild.textContent = 'Scanning…';
 
         const body = new FormData();
         body.append('username', username);
@@ -180,7 +143,7 @@
         progress.hidden = true;
         alertBox.hidden = true;
         go.disabled = false;
-        go.textContent = 'Start scan';
+        go.firstElementChild.textContent = 'Start scan';
     });
 
     stop.addEventListener('click', async () => {
@@ -191,5 +154,39 @@
         fail('Scan cancelled.');
         stop.disabled = false;
     });
+
+    /* ---- the winners ---- */
+
+    // A cover each: the big slices get the full picture, the small ones a lighter crop.
+    const slice = (href, title, r, count, big) => `<a class="slice" href="${href}"><span class="bg">`
+        + (big ? artImg(r, 'card', 'loading="lazy"') + sharpImg(r, 'loading="lazy"') : artImg(r, 'cover@2x', 'loading="lazy"'))
+        + `</span><span class="in"><span class="title">${title}</span><span>${faces(r)}<span class="name" style="display:block">${rowName(r)}</span>`
+        + `<span class="count" style="display:block">${count}</span></span></span></a>`;
+    const fill = (id, slices) => { $(id).lastElementChild.innerHTML = slices.join(''); $(id).hidden = !slices.length; };
+
+    const YEAR = [['ranked', 'Most mapsets ranked', 'mapsets', 'mapped by'],
+        ['gds', 'Most guest difficulties', 'guest sets', 'with a guest difficulty by'],
+        ['noms', 'Most nominations', 'nominations', 'nominated by']];
+    const ALL_TIME = { mappers: ['Most played', 'plays'], sets: ['Most ranked sets', 'mapsets'], favs: ['Most favourited', 'favourites'],
+        subs: ['Most subscribed', 'subscribers'], bns: ['Top nominators', 'nominations'], duos: ['Nominator duos', 'sets together'] };
+
+    getJSON('/api/home').then(d => {
+        const boards = YEAR.filter(([k]) => d.boards[k].length);
+        $('year').firstElementChild.textContent = d.over ? `The best of ${d.year}` : `${d.year} so far`;
+        fill('year', boards.map(([k, title, unit]) => slice(`/years?year=${d.year}&board=${k}`, title, d.boards[k][0],
+            `<b>${num(d.boards[k][0].v)}</b> ${unit}`, true)));
+        fill('all-time', d.all_time.map(r => slice(`/leaderboard?board=${r.board}`, ALL_TIME[r.board][0], r,
+            `${compact.format(r.v)} ${ALL_TIME[r.board][1]}`)));
+
+        // A different cover each visit, from the top five of each board of the year.
+        const pool = boards.flatMap(([k, , , role]) => d.boards[k].filter(r => r.art).map(r => [r, role]));
+        const last = localStorage.getItem('home-art');
+        const fresh = pool.filter(([r]) => String(r.art[0]) !== last), from = fresh.length ? fresh : pool;
+        if (!from.length) return;
+        const [star, role] = from[Math.floor(Math.random() * from.length)];
+        localStorage.setItem('home-art', star.art[0]);
+        paintScene(star);
+        $('credit').innerHTML = `Art from <b>${esc(star.art[1])}</b>, ${role} <b>${rowName(star)}</b>`;
+    }).catch(() => { });
 </script>
 {% endblock %}

@@ -18,7 +18,7 @@ Analytical tool for osu! mappers to evaluate beatmap and nomination history.
   - On the plays and mapsets boards, leave hosts out: the guest difficulties
     made on their sets stop counting for every guest mapper
 - Year rankings: mapsets ranked, guest difficulties and nominations for each year since 2007 (per mode)
-- Automated scheduled scans feeding the leaderboards: every 3 hours with dynamic backlog catch-up, plus daily maintenance
+- Scheduled scans feeding the leaderboards twice a day, each followed by a comparison of a sample of mappers with their osu! profiles (`check_accuracy.py`)
 - Multi-threaded processing, rate-limiting pacing, and shared result caching
 
 ## Setup

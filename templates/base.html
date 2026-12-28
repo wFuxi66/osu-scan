@@ -4,69 +4,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#15132e">
     <title>{% block title %}osu!scan{% endblock %}</title>
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+    <link rel="preconnect" href="https://assets.ppy.sh">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=2) }}">
-    <script>
-        // Applied before first paint, so the chosen theme never flashes the other one.
-        try {
-            if (localStorage.getItem('osuscan-theme') === 'light')
-                document.documentElement.dataset.theme = 'light';
-        } catch (e) { }
-    </script>
-    {% block head %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=3) }}">
 </head>
 
 <body>
     <header class="topbar">
-        <div class="shell">
-            <a class="brand" href="/" aria-label="osu!scan">
-                <img class="mark mark-dark" src="{{ url_for('static', filename='favicon.png') }}" alt="" width="28"
-                    height="28">
-                <img class="mark mark-light" src="{{ url_for('static', filename='mark-ink.png') }}" alt="" width="28"
-                    height="28">
-                <span class="word">osu<em>!</em>scan</span>
-            </a>
-            <nav class="nav">
-                <a href="/" {% if page=='scan' %}aria-current="page" {% endif %}>Scan</a>
-                <a href="/leaderboard" {% if page=='boards' %}aria-current="page" {% endif %}>Leaderboards</a>
-                <a href="/years" {% if page=='years' %}aria-current="page" {% endif %}>Years</a>
-            </nav>
-            <button class="theme-toggle" type="button" id="theme" aria-label="Switch the colour theme">
-                <span id="theme-icon">☀</span>
-            </button>
-        </div>
+        <a class="brand" href="/" aria-label="osu!scan">
+            <img src="{{ url_for('static', filename='favicon.png') }}" alt="" width="28" height="28">
+            <span>osu<em>!</em>scan</span>
+        </a>
+        <nav class="nav">
+            <a href="/" {% if page=='scan' %}aria-current="page" {% endif %}><span>Scan</span></a>
+            <a href="/leaderboard" {% if page=='boards' %}aria-current="page" {% endif %}><span>Leaderboards</span></a>
+            <a href="/years" {% if page=='years' %}aria-current="page" {% endif %}><span>Years</span></a>
+        </nav>
     </header>
 
-    <main class="shell">
+    <main>
         {% block content %}{% endblock %}
     </main>
 
-    <div class="shell">
-        <footer>
-            <span>Made by <a href="https://osu.ppy.sh/users/24230576" target="_blank" rel="noopener">Fuxi66</a></span>
-            <span>Data from <a href="https://osu.ppy.sh" target="_blank" rel="noopener">osu!</a></span>
-            <a class="paypal" href="https://paypal.me/wFuxi66/7.27" target="_blank" rel="noopener">Support</a>
-        </footer>
-    </div>
-
-    <script>
-        (function () {
-            var root = document.documentElement, btn = document.getElementById('theme');
-            var light = function () { return root.dataset.theme === 'light'; };
-            var paint = function () { document.getElementById('theme-icon').textContent = light() ? '☾' : '☀'; };
-            btn.addEventListener('click', function () {
-                if (light()) delete root.dataset.theme; else root.dataset.theme = 'light';
-                try { localStorage.setItem('osuscan-theme', light() ? 'light' : 'dark'); } catch (e) { }
-                paint();
-            });
-            paint();
-        })();
-    </script>
+    <footer>
+        <span>Made by <a href="https://osu.ppy.sh/users/24230576" target="_blank" rel="noopener">Fuxi66</a></span>
+        <span>Data from <a href="https://osu.ppy.sh" target="_blank" rel="noopener">osu!</a></span>
+        <a class="support" href="https://paypal.me/wFuxi66/7.27" target="_blank" rel="noopener"><span>Support</span></a>
+    </footer>
 
     {% block scripts %}{% endblock %}
 </body>

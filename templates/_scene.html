@@ -1,0 +1,22 @@
+{# The song-select screen, shared by the leaderboards, the years and a scan's results. #}
+{% macro scene(search='Find yourself, or anyone else') %}
+<div class="scene">
+    <div class="backdrop" id="backdrop"></div>
+    <div class="poster" id="poster"></div>
+    <section class="left">
+        <div>{{ caller('head') }}</div>
+        <div id="info" aria-live="polite"></div>
+    </section>
+    <section class="right">
+        <div class="filters">
+            <div class="search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+                <input id="q" type="text" placeholder="{{ search }}" aria-label="Find someone" autocomplete="off" spellcheck="false">
+            </div>
+            {{ caller('filters') }}
+        </div>
+        <div class="carousel" id="carousel" tabindex="-1"></div>
+    </section>
+    {{ caller('below') }}
+</div>
+{% endmacro %}
