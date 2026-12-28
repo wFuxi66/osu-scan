@@ -80,9 +80,11 @@ def load_from_firebase(path='leaderboard'):
         return None
 
 
-def publish_scan_results(result, nomination_index):
+def publish_scan_results(result, nomination_index, years=None):
     """Publish the lookup separately so leaderboard downloads stay small."""
     if not save_to_firebase(nomination_index, path='nomination_index'):
+        return False
+    if years is not None and not save_to_firebase(years, path='bn_years'):
         return False
     return save_to_firebase(result)
 
@@ -112,6 +114,18 @@ def build_nomination_index(nominations_by_bn, scanned_at):
             for set_id, nominator_ids in sorted(nominators_by_set.items())
         },
     }
+
+
+# What counts towards a year. Loved sets are voted in, and a qualified one can still be pulled.
+RANKED_STATUS = ('ranked', 'approved')
+
+
+def year_rows(tally, names):
+    """{user: {mode: n}} as board rows, highest first and in a stable order on ties."""
+    rows = [{'osu_id': uid, 'username': names.get(uid) or f'Unknown_{uid}', 'by_mode': dict(modes)}
+            for uid, modes in tally.items()]
+    rows.sort(key=lambda r: (-sum(r['by_mode'].values()), r['username'].lower()))
+    return rows
 
 
 class ApiUnavailable(Exception):
@@ -321,12 +335,17 @@ def run_global_scan(progress_callback=None, cancel_event=None):
 
     bn_mode_counts = defaultdict(lambda: defaultdict(int))
     set_mode_bns = defaultdict(lambda: defaultdict(list))
+    # osu! lists what someone nominated but not when, so a nomination belongs to the year its
+    # set ranked in - the same year that set counts for its mapper.
+    year_noms = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
 
     for bn_id, sets in bn_nomination_sets.items():
         bn_modes = bn_lookup.get(bn_id, {}).get('modes', [])
         for bset in sets:
             mode = attribute_mode(bset, bn_modes)
             bn_mode_counts[bn_id][mode] += 1
+            if bset.get('status') in RANKED_STATUS and bset.get('ranked_date'):
+                year_noms[bset['ranked_date'][:4]][bn_id][mode] += 1
             if bn_id not in set_mode_bns[bset['id']][mode]:
                 set_mode_bns[bset['id']][mode].append(bn_id)
 
@@ -398,6 +417,15 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         'duos': duos,
     }
     nomination_index = build_nomination_index(bn_nomination_sets, scanned_at)
+    bn_names = {uid: bn['username'] for uid, bn in bn_lookup.items()}
+    bn_years = {'last_scan': scanned_at, 'years': {
+        year: {'last_scan': scanned_at, 'noms': year_rows(tally, bn_names)}
+        for year, tally in year_noms.items()}}
+    if year_noms:
+        latest = max(year_noms)
+        progress(f"{latest} noms: " + ', '.join(
+            f"{r['username']} {sum(r['by_mode'].values())}"
+            for r in bn_years['years'][latest]['noms'][:10]))
     
     # 10. Save to Firebase, but only a pass worth keeping.
     #
@@ -411,7 +439,7 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         return {'error': msg, 'unread_bns': len(unread_bns), 'total_bns': total_bns}
 
     progress("Saving results to Firebase...")
-    if not publish_scan_results(result, nomination_index):
+    if not publish_scan_results(result, nomination_index, bn_years):
         # The fallback file lands on whatever machine ran the scan, and on a CI runner that
         # machine is about to be deleted. Saying "complete" here is how two hours of work
         # disappear behind a green tick.

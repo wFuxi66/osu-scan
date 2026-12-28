@@ -10,6 +10,7 @@ rate-limit wall or a dead runner costs only the pages since the last checkpoint,
 refuses to publish a leaderboard it could not finish.
 """
 import concurrent.futures
+import copy
 import os
 import pickle
 import threading
@@ -20,7 +21,7 @@ from datetime import datetime
 import requests
 
 import scan_logic
-from global_scan import load_from_firebase, save_to_firebase
+from global_scan import RANKED_STATUS, load_from_firebase, save_to_firebase, year_rows
 
 # Two ways to page the same corpus of leaderboarded maps (ranked + loved).
 # The API takes a token and gets a far higher rate limit; the public search needs nothing
@@ -66,9 +67,9 @@ RATE_PER_MIN = float(os.environ.get('OSU_RATE_PER_MIN', 300))
 # the ladder is never saved at all - the crawl's work thrown away for the optional part.
 PROFILE_BUDGET = float(os.environ.get('PROFILE_BUDGET_MIN', 90)) * 60
 # Bumped whenever the checkpoint layout changes, so an old one is discarded, not misread.
-# 8: stats gained by_host. A checkpoint without it would resume with the per-host figures of
+# 9: stats gained years. A checkpoint without it would resume with the yearly figures of
 # every set before the crash missing, and publish them short.
-STATE_VERSION = 8
+STATE_VERSION = 9
 
 
 class AuthRejected(Exception):
@@ -241,6 +242,8 @@ def new_stats():
     # It is what lets a board leave one host's sets out of every guest mapper's total
     # without a scan per host. Plain dicts and lists, so the checkpoint pickles it as is.
     stats['by_host'] = {}
+    # Per calendar year, filled by count_years.
+    stats['years'] = {}
     return stats
 
 
@@ -324,7 +327,7 @@ PROFILE_ROTATION = int(os.environ.get('PROFILE_ROTATION', 30))
 def new_cache():
     return {'version': CACHE_VERSION, 'runs': 0,
             'owners': {}, 'profiles': {}, 'profile_basis': {},
-            'owners_basis': {}, 'author_sets': {}}
+            'owners_basis': {}, 'author_sets': {}, 'unlisted': {}}
 
 
 def load_cache(path=None):
@@ -348,6 +351,7 @@ def load_cache(path=None):
     # Extend existing caches without discarding paid-for author lookups or checkpoints.
     cache.setdefault('owners_basis', {})
     cache.setdefault('author_sets', {})
+    cache.setdefault('unlisted', {})
     return cache
 
 
@@ -396,12 +400,22 @@ def build_host_guests(stats, scanned_at):
                       for host, guests in stats['by_host'].items()}}
 
 
-def publish_mapper_results(result, author_index, host_guests=None):
+def build_years(years, names, scanned_at):
+    """One shard per year, so a reader downloads only the year on screen."""
+    return {'last_scan': scanned_at, 'years': {year: {
+        'last_scan': scanned_at, 'total_sets': tally['sets'],
+        **{board: year_rows(tally[board], names) for board in ('ranked', 'gds')},
+    } for year, tally in years.items()}}
+
+
+def publish_mapper_results(result, author_index, host_guests=None, years=None):
     if author_index is not None and not save_to_firebase(author_index, path='gd_author_index'):
         return False
     # Before the board, which is what tells the site the shards exist: a board published
     # over shards that failed to land would offer a filter with nothing behind it.
     if host_guests is not None and not save_to_firebase(host_guests, path='gd_host_guests'):
+        return False
+    if years is not None and not save_to_firebase(years, path='mapper_years'):
         return False
     return save_to_firebase(result, path='mappers')
 
@@ -670,7 +684,7 @@ def fetch_profile_counts(session, uids, token, progress=None, budget=None,
     return counts
 
 
-def fold_unlisted(session, unlisted, token, owners_mode, stats, names, progress):
+def fold_unlisted(session, unlisted, token, owners_mode, stats, names, progress, remembered=None):
     """Fold in the mapsets the search index does not list, and say how many there were.
 
     The crawl pages the search index, so a set the index drops is invisible to it and its
@@ -679,6 +693,10 @@ def fold_unlisted(session, unlisted, token, owners_mode, stats, names, progress)
 
     The profile pass already read those sets in full while it was reading the listings for
     the mode split, so recovering them costs one owners lookup and nothing else.
+
+    A set turns up here only on the runs that re-read its mapper's profile. `remembered`, when
+    given, keeps what never changes about it - date and authors - for the yearly boards, which
+    would otherwise lose it on every other run.
     """
     if not unlisted:
         return 0
@@ -696,6 +714,12 @@ def fold_unlisted(session, unlisted, token, owners_mode, stats, names, progress)
     aggregate_page(sets, stats, stored, owners)
     for uid, name in stored.items():
         names.setdefault(uid, name)
+    if remembered is not None:
+        for s in sets:
+            remembered[s['id']] = {
+                **{k: s.get(k) for k in ('user_id', 'creator', 'status', 'ranked_date')},
+                'beatmaps': [{'mode': b.get('mode'), 'owners': [{'id': u} for u in diff_owners(b, owners)]}
+                             for b in s.get('beatmaps') or []]}
     progress(f"Folded in {len(sets)} mapsets the search index does not list "
              f"(a DMCA takedown keeps a set ranked but drops it from search).")
     return len(sets)
@@ -772,6 +796,32 @@ def aggregate_page(beatmapsets, stats, names, owners_by_diff=None):
                 f = stats['favs'][set_state]
                 f['total'][uid] += favs
                 f['modes'][uid][filed_mode] += favs
+
+
+def count_years(beatmapsets, years, owners_by_diff=None):
+    """Tally sets ranked (per host) and guest difficulties (per author) by calendar year, UTC.
+
+    Loved sets stay out: they carry a date too, but it is the day they were voted in, and
+    nobody ranked them. A set files under one mode, as everywhere else; a guest difficulty
+    files under its own.
+    """
+    for bset in beatmapsets:
+        if bset.get('status') not in RANKED_STATUS or not bset.get('ranked_date'):
+            continue
+        year = years.setdefault(bset['ranked_date'][:4], {'sets': 0, 'ranked': {}, 'gds': {}})
+        year['sets'] += 1
+        host = bset.get('user_id')
+        own, every = Counter(), Counter()
+        for bmap in bset.get('beatmaps') or []:
+            mode = 'catch' if bmap.get('mode') == 'fruits' else bmap.get('mode', 'osu')
+            every[mode] += 1
+            for uid in diff_owners(bmap, owners_by_diff):
+                if uid == host:
+                    own[mode] += 1
+                else:
+                    year['gds'].setdefault(uid, Counter())[mode] += 1
+        if host and every:
+            year['ranked'].setdefault(host, Counter())[dominant_mode(own or every)] += 1
 
 
 def prefer_name(resolved, stored):
@@ -1000,6 +1050,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
             record_author_sets(cache, fresh, owners)
 
         aggregate_page(fresh, stats, names, owners)
+        count_years(fresh, stats['years'], owners)
         state['seen'].update(b['id'] for b in page_sets)
         state['pages'] += 1
         state['cursor'] = data.get('cursor_string')
@@ -1073,6 +1124,15 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
                         for uid in top_ids}
         cached_rows = cache['profiles']
         basis = cache['profile_basis']
+        remembered = Counter(s['user_id'] for sid, s in cache['unlisted'].items()
+                             if sid not in state['seen'])
+
+        def sets_missing(uid):
+            """The profile counts more sets than we can name: some are hidden from search."""
+            row = cached_rows[uid]
+            return (row.get('profile_ranked_sets', 0) + row.get('profile_loved_sets', 0)
+                    > stats['sets']['own']['count'][uid] + remembered[uid])
+
         stale = [uid for uid in top_ids
                  if uid not in cached_rows
                  # A row written before subscribers were read holds every other figure
@@ -1082,6 +1142,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
                  # half of the scan - down with it for one new field.
                  or 'profile_mapping_subs' not in cached_rows[uid]
                  or basis.get(uid) != crawled_sets.get(uid)
+                 or sets_missing(uid)
                  or due_for_recheck(uid, run_no, PROFILE_ROTATION)]
 
         progress(f"Profiles: {len(top_ids) - len(stale)} unchanged since the last scan, "
@@ -1093,7 +1154,7 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         readings = fetch_profile_counts(session, stale, token, progress,
                                         seen=state['seen'], harvest=unlisted)
         unlisted_sets = fold_unlisted(session, unlisted, token, state['owners_mode'],
-                                      stats, names, progress)
+                                      stats, names, progress, cache['unlisted'])
         # A mapper whose only ranked set is one of those is new to the ladder here, after
         # top_ids was built. Appended, not re-sorted: the rows are ordered by playcount below.
         for uid in sorted(credited_ids(stats) - all_ids):
@@ -1193,11 +1254,26 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         'mappers': mappers,
     }
 
+    # Counted into a copy: a failed publish checkpoints `stats`, and the retry would add the
+    # remembered sets a second time.
+    years = copy.deepcopy(stats['years'])
+    hidden = [s for sid, s in cache['unlisted'].items() if sid not in state['seen']]
+    count_years(hidden, years)
+    for s in hidden:
+        names.setdefault(s['user_id'], s['creator'])
+    mapper_years = build_years(years, names, result['last_scan'])
+    if years:
+        latest = max(years)
+        for board in ('ranked', 'gds'):
+            progress(f"{latest} {board}: " + ', '.join(
+                f"{r['username']} {sum(r['by_mode'].values())}"
+                for r in mapper_years['years'][latest][board][:10]))
+
     progress("Saving mapper leaderboard to Firebase...")
     author_index = (build_author_index(cache, state['seen'], names, result['last_scan'])
                     if state['owners_mode'] in ('bulk', 'set') else None)
     host_guests = build_host_guests(stats, result['last_scan'])
-    if not publish_mapper_results(result, author_index, host_guests):
+    if not publish_mapper_results(result, author_index, host_guests, mapper_years):
         # Everything below this line throws away the work that would let a retry be cheap: the
         # checkpoint that holds the finished crawl, and the owners paid for along the way. A
         # publish that did not happen is not a finished scan, so none of it runs.

@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 import os
+from datetime import datetime, timezone
 
 # Before importing anything that reads credentials: scan_logic copies OSU_CLIENT_ID into a
 # module constant at import time, so loading .env afterwards leaves it empty and every scan
@@ -378,6 +379,34 @@ def host_guests(host_id):
                         'guests': shard.get('guests') or {}})
     response.headers['Cache-Control'] = f'public, max-age={LEADERBOARD_CACHE_TTL}'
     return response
+
+FIRST_YEAR = 2007   # the year osu! ranked its first mapsets
+
+
+@app.route('/years')
+def years():
+    return render_template('years.html', first_year=FIRST_YEAR)
+
+
+@app.route('/api/year/<int:year>')
+@limiter.exempt
+def year_data(year):
+    """One calendar year: sets ranked, guest difficulties and nominations."""
+    # Bounded, because every path read is kept in the server-side cache.
+    if not FIRST_YEAR <= year <= datetime.now(timezone.utc).year:
+        return jsonify({'error': 'No such year'}), 404
+    mapped = get_leaderboard_data(next_path(f'mapper_years/years/{year}')) or {}
+    nominated = get_leaderboard_data(next_path(f'bn_years/years/{year}')) or {}
+    if not mapped and not nominated:
+        return gzipped_json(None, f'year:{year}')
+    return gzipped_json({
+        # Two scans feed this, so both stamps make the version the gzip cache compares.
+        'last_scan': [mapped.get('last_scan'), nominated.get('last_scan')],
+        'total_sets': mapped.get('total_sets') or 0,
+        'ranked': mapped.get('ranked') or [],
+        'gds': mapped.get('gds') or [],
+        'noms': nominated.get('noms') or [],
+    }, f'year:{year}')
 
 # The scans run in GitHub Actions ("Site Scan"), which is where they belong: hours of API
 # calls, a checkpoint between attempts, and a cache that survives the run. The web service

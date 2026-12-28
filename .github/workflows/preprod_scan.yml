@@ -71,7 +71,8 @@ jobs:
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
       FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
-      FIREBASE_NS: preprod
+      # Any other branch fills its own prefix, for the test site, and never the live one.
+      FIREBASE_NS: ${{ github.ref_name == 'main' && 'preprod' || 'dev' }}
       # Its own checkpoint and cache, so a preprod run never resumes from the monthly one
       # or inherits its cached owners.
       MAPPER_SCAN_STATE: preprod_scan_state.pickle
