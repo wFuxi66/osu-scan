@@ -58,8 +58,8 @@
         const d = loaded[year], [, unit, scan] = BOARDS[board];
         $('title').textContent = `${year} in mapping`;
         $('desc').textContent = d?.last_scan ? summary(d) : '';
-        $('tabs').innerHTML = tabs(Object.entries(BOARDS).map(([k, b]) => [k, b[0]]), board);
-        $('mode').innerHTML = choices(MODES, mode, modeIcon);
+        redraw('tabs', tabs(Object.entries(BOARDS).map(([k, b]) => [k, b[0]]), board));
+        redraw('mode', choices(MODES, mode, modeIcon));
         const p = new URLSearchParams({ year, board });
         if (mode !== 'all') p.set('mode', mode);
         history.replaceState(null, '', `${location.pathname}?${p}`);
@@ -78,7 +78,7 @@
                 const row = boards[b].find(x => x.id === r.id);
                 return row ? [[BOARDS[b][1], num(row.v), ordinal(row.rank)]] : [];
             }),
-            empty: query ? `Nobody here matches <b>${esc(query)}</b>.` : `Nobody yet in ${year}.`,
+            empty: query ? nobody(query, mode) : `Nobody yet in ${year}.`,
         });
     }
 

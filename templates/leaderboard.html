@@ -185,11 +185,11 @@
         const cfg = BOARDS[board];
         $('title').textContent = cfg.tab;
         $('desc').textContent = cfg.desc;
-        $('tabs').innerHTML = tabs(Object.entries(BOARDS).map(([k, b]) => [k, b.tab]), board);
+        redraw('tabs', tabs(Object.entries(BOARDS).map(([k, b]) => [k, b.tab]), board));
         for (const f of ['scope', 'mode', 'loved']) $(f).hidden = !cfg.on.includes(f);
-        $('mode').innerHTML = choices(MODES, mode, modeIcon);
-        $('scope').innerHTML = choices(SCOPES, scope);
-        $('loved').innerHTML = choices([['1', 'Loved maps']], withLoved ? '1' : '0');
+        redraw('mode', choices(MODES, mode, modeIcon));
+        redraw('scope', choices(SCOPES, scope));
+        redraw('loved', choices([['1', 'Loved maps']], withLoved ? '1' : '0'));
         renderLeaveOut();
         syncURL();
 
@@ -201,7 +201,7 @@
         const all = rowsOf(board);
         Stage.show(matching(all, query), {
             unit: cfg.unit, total: all.length, facts,
-            empty: query ? `Nobody here matches <b>${esc(query)}</b>.` : 'Nobody on this board.',
+            empty: query ? nobody(query, mode) : 'Nobody on this board.',
         });
     }
 

@@ -43,6 +43,12 @@
         `<button type="button" data-k="${k}" aria-pressed="${k === picked}" title="${label}">${icon(k)}<span>${label}</span></button>`).join('');
     const tabs = (items, picked) => items.map(([k, label]) =>
         `<button type="button" role="tab" data-k="${k}" aria-selected="${k === picked}"><span>${label}</span></button>`).join('');
+    // Redrawing a row of buttons must not take the keyboard's place on it away.
+    function redraw(id, html) {
+        const held = $(id).contains(document.activeElement) ? document.activeElement.dataset.k : null;
+        $(id).innerHTML = html;
+        if (held !== null) $(id).querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
+    }
     const onPick = (id, use) => $(id).addEventListener('click', e => {
         const b = e.target.closest('button');
         if (b) use(b.dataset.k);
@@ -59,7 +65,11 @@
     // The small picture shows at once, out of focus; the full one fades in over it.
     const sharpImg = (r, extra = '') => r.art
         ? `<img class="sharp" src="${cover(r, 'fullsize')}" alt="" ${extra} onload="this.classList.add('ready')" onerror="this.remove()">` : '';
+    let painted = null;
     function paintScene(r) {
+        const key = r && `${r.art?.[0]}:${r.art ? '' : r.id}`;
+        if (key === painted) return;        // the same picture again would only blink
+        painted = key;
         $('backdrop').innerHTML = r ? artImg(r, 'card') : '';
         $('poster').innerHTML = r ? artImg(r, 'card', 'class="preview"') + sharpImg(r, 'fetchpriority="high"') : '';
     }

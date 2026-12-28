@@ -52,7 +52,7 @@
                 ...(r.last ? [['last one', day(r.last, { month: 'short', year: 'numeric' })]] : []),
                 ...(r.loved ? [['of them loved', num(r.loved)]] : []),
             ],
-            empty: query ? `Nobody here matches <b>${esc(query)}</b>.` : esc(EMPTY),
+            empty: query ? nobody(query) : esc(EMPTY),
         });
     }
     show('');

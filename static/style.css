@@ -28,6 +28,7 @@
 
 html {
     -webkit-text-size-adjust: 100%;
+    scrollbar-color: #4d4694 var(--paper);
 }
 
 html,
@@ -510,6 +511,14 @@ button {
     transform: skewX(10deg);
 }
 
+.search input::-webkit-search-cancel-button {
+    width: 16px;
+    height: 16px;
+    -webkit-appearance: none;
+    background: linear-gradient(45deg, transparent 44%, #fff 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, #fff 44% 56%, transparent 56%);
+    cursor: pointer;
+}
+
 .search input::placeholder {
     color: var(--on-art);
     opacity: .8;
@@ -581,6 +590,7 @@ button {
     min-height: 0;
     overflow-y: auto;
     padding: 14px 0 70px;
+    overscroll-behavior: contain;
     scrollbar-width: none;
     -webkit-mask: linear-gradient(transparent, #000 5%, #000 91%, transparent);
     mask: linear-gradient(transparent, #000 5%, #000 91%, transparent);
@@ -592,14 +602,53 @@ button {
     display: none;
 }
 
-/* --c is set by Stage.curve(), so the list follows the slant of the picture. */
+.track {
+    position: relative;
+}
+
+/* The way back to first place, over the fading end of the list. */
+.jump,
+.to-row {
+    padding: 11px 20px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 700;
+    box-shadow: 0 8px 30px rgba(12, 9, 30, .55);
+    transform: skewX(-10deg);
+}
+
+.to-row {
+    display: none;
+}
+
+.jump {
+    position: absolute;
+    z-index: 4;
+    right: var(--edge);
+    bottom: 22px;
+}
+
+.jump span,
+.to-row span {
+    display: block;
+    transform: skewX(10deg);
+}
+
+.jump:hover,
+.to-row:hover {
+    background: #fff;
+}
+
+/* --c is set by Stage.draw(), so the list follows the slant of the picture. */
 .panel {
     --x: var(--c, 0px);
-    position: relative;
+    position: absolute;
     display: block;
     width: calc(100% + 40px - var(--x));
     height: 70px;
-    margin: 0 0 7px var(--x);
+    margin-left: var(--x);
     padding: 0;
     overflow: hidden;
     border: 0;
@@ -650,7 +699,7 @@ button {
 .panel .in {
     position: relative;
     display: grid;
-    grid-template-columns: 42px auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(42px, auto) auto minmax(0, 1fr) auto;
     gap: 14px;
     align-items: center;
     height: 100%;
@@ -1345,7 +1394,7 @@ footer .support span {
     }
 
     .panel .in {
-        grid-template-columns: 36px auto minmax(0, 1fr) auto;
+        grid-template-columns: minmax(36px, auto) auto minmax(0, 1fr) auto;
         gap: 11px;
         padding: 0 20px 0 8px;
     }
@@ -1356,6 +1405,23 @@ footer .support span {
 
     .none {
         padding: 50px 24px;
+    }
+
+    .to-row {
+        display: block;
+        margin-left: auto;
+        padding: 9px 14px;
+        font-size: 14px;
+    }
+
+    .jump {
+        position: fixed;
+        right: 16px;
+        bottom: 18px;
+    }
+
+    .scene:has(.timeline) .jump {
+        bottom: 76px;
     }
 
     .timeline {
