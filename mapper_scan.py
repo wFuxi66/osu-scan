@@ -1219,8 +1219,9 @@ def run_mapper_scan(progress_callback=None, cancel_event=None, max_pages=None, r
         # A profile whose listings were not opened says nothing about which sets it lists.
         forget_unranked(hidden, unlisted, {u: r for u, r in readings.items() if u not in cached})
         session.close()
-        gone -= readings.keys()
-        gone |= now_gone
+        # In place: `gone -= readings.keys()` would rebind the name and leave the cache as it was.
+        gone.difference_update(readings)
+        gone.update(now_gone)
         # What osu! last said about an account it no longer shows only gets older.
         for uid in now_gone:
             cached_rows.pop(uid, None)

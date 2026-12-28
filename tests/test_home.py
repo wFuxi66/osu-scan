@@ -68,6 +68,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual([(b['board'], b['id'], b['v']) for b in d['all_time']],
                          [('mappers', 1, 9), ('sets', 2, 5), ('favs', 2, 3), ('bns', 2, 7), ('duos', 1, 3)])
         self.assertEqual(d['all_time'][1]['art'], [22, 't', 'a'])
+        self.assertEqual(self.home(2026, 12, 28).get_json(), d, 'the kept copy is the same answer')
 
     def test_nothing_published_yet_is_empty_and_not_kept(self):
         r = self.home(2026, 12, 28)

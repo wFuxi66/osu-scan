@@ -450,7 +450,8 @@ def home_data():
              (f'mapper_years/years/{year}', f'bn_years/years/{year}', 'mappers', 'leaderboard')]
     version = [year, bool(covers()), *(p.get(k) for p in parts for k in ('last_scan', 'published'))]
     cached = GZIP_CACHE.get('home')
-    payload = home_payload(year, *parts, covers()) if not cached or cached['version'] != version else True
+    payload = (json.loads(cached['raw']) if cached and cached['version'] == version
+               else home_payload(year, *parts, covers()))
     response = gzipped_json(payload, 'home', version=version)
     if not all(parts):
         response.headers['Cache-Control'] = 'no-store'

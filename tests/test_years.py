@@ -121,13 +121,16 @@ class HiddenSetTests(unittest.TestCase):
 
     ROW = {'profile_mapping_subs': 0, 'profile_ranked_sets': 2, 'profile_loved_sets': 1}
 
-    def run_scan(self, cache, harvested, state=None, publish=True, row=None, due=False, mode='bulk', names=None):
+    def run_scan(self, cache, harvested, state=None, publish=True, row=None, due=False, mode='bulk', names=None,
+                 restricted=frozenset()):
         stack = ExitStack()
         self.addCleanup(stack.close)
         asked = []
 
-        def profiles(session, uids, *a, harvest=None, **k):
+        def profiles(session, uids, *a, harvest=None, gone=None, **k):
             asked.extend(uids)
+            gone.update(set(uids) & restricted)
+            uids = [u for u in uids if u not in restricted]
             harvest.update({s['id']: s for s in harvested})
             return {uid: dict(row or self.ROW) for uid in uids}
 
@@ -219,12 +222,15 @@ class HiddenSetTests(unittest.TestCase):
 
     def test_account_osu_hides_is_marked_and_not_asked_for_every_run(self):
         cache = mapper_scan.new_cache()
-        cache['no_profile'] = {1}
-        _, asked, _ = self.run_scan(cache, [])
+        self.run_scan(cache, [], restricted={1})
+        self.assertTrue(self.board[1]['no_profile'])
+        self.assertNotIn('no_profile', self.board[2])
+        _, asked, _ = self.run_scan(cache, [], restricted={1})
         self.assertNotIn(1, asked)
         self.assertTrue(self.board[1]['no_profile'])
         _, asked, _ = self.run_scan(cache, [], due=True)
         self.assertIn(1, asked, 'an account can come back')
+        self.assertNotIn('no_profile', self.board[1])
 
     def test_authors_read_without_the_owners_endpoint_are_not_remembered(self):
         cache = mapper_scan.new_cache()
@@ -235,7 +241,7 @@ class HiddenSetTests(unittest.TestCase):
 class NominationTests(unittest.TestCase):
     names = {10: 'One'}
 
-    def scan(self, modes, nominated, pages=None, index=None):
+    def scan(self, modes, nominated, pages=None, index=None, board=None):
         pages = pages or {}
         bns = [{'osu_id': 10, 'username': 'One', 'modes': modes, 'is_current': True}]
         stored = {}
@@ -247,7 +253,7 @@ class NominationTests(unittest.TestCase):
         with mock.patch.object(scan_logic, 'get_token', return_value='token'), \
                 mock.patch.object(global_scan.bn_data, 'get_all_bns', return_value=bns), \
                 mock.patch.object(global_scan, 'load_from_firebase',
-                                  side_effect=lambda path='leaderboard': index if path == 'nomination_index' else {}), \
+                                  side_effect=lambda path='leaderboard': index if path == 'nomination_index' else board or {}), \
                 mock.patch.object(global_scan, 'fetch_bn_nominations',
                                   side_effect=nominated if callable(nominated) else lambda *a, **k: nominated), \
                 mock.patch.object(global_scan, 'deep_fetch_set', side_effect=lambda sid, t: pages.get(sid)) as read, \
@@ -257,7 +263,7 @@ class NominationTests(unittest.TestCase):
                 mock.patch.object(global_scan.time, 'sleep'):
             global_scan.run_global_scan()
         self.read, self.stored = [c.args[0] for c in read.call_args_list], stored
-        return stored['bn_years']['years']
+        return stored.get('bn_years', {}).get('years')
 
     def test_nominations_follow_the_year_the_set_ranked(self):
         years = self.scan([], sets())
@@ -289,6 +295,12 @@ class NominationTests(unittest.TestCase):
         self.assertEqual(self.read, [], 'a page is read once')
         self.assertEqual([b['total'] for b in self.stored['leaderboard']['top_bns']],
                          [b['total'] for b in first['leaderboard']['top_bns']])
+
+    def test_unreadable_index_stops_the_scan_instead_of_losing_the_pages(self):
+        self.scan([], sets(), board={'total_bns_scanned': 1})
+        self.assertEqual(self.stored, {})
+        self.scan([], sets(), board={'total_bns_scanned': 1}, index={'sets': {}})
+        self.assertIn('leaderboard', self.stored)
 
     def test_nominators_carry_the_name_they_use_now(self):
         with mock.patch.dict(self.names, {10: 'Renamed'}):

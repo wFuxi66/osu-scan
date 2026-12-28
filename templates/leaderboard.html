@@ -90,7 +90,8 @@
 
     const params = new URLSearchParams(location.search);
     const param = (name, allowed, fallback) => allowed.includes(params.get(name)) ? params.get(name) : fallback;
-    let board = param('board', Object.keys(BOARDS), 'mappers');
+    // Links shared before the redesign left the board out when it was the nominators.
+    let board = param('board', Object.keys(BOARDS), params.size ? 'bns' : 'mappers');
     let mode = param('mode', MODES.map(([k]) => k), 'all');
     let scope = param('scope', SCOPES.map(([k]) => k), 'all');
     let withLoved = params.get('loved') !== '0';

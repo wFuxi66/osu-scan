@@ -145,7 +145,7 @@ def most_played(sets):
 
 # Before this, one name on a set is usually all there ever was.
 TWO_NOMINATORS_SINCE = '2008'
-SET_PAGES_PER_RUN = int(os.environ.get('SET_PAGES_PER_RUN', 1500))
+SET_PAGES_PER_RUN = int(os.environ.get('SET_PAGES_PER_RUN', 4000))
 
 
 def read_set_pages(sets_by_id, known, pages, token, progress):
@@ -310,6 +310,14 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         progress(msg)
         return {'error': msg, 'total_bns': len(all_bns), 'previous_total_bns': known}
 
+    # The set pages read so far live in here. Taking a failed read for "none yet" would
+    # overwrite them and publish everyone known only from those pages with a cut total.
+    previous_index = load_from_firebase('nomination_index')
+    if previous_index is None and known:
+        msg = "The previous nomination index could not be read. Previous leaderboard kept; re-run to try again."
+        progress(msg)
+        return {'error': msg}
+
     if cancel_event and cancel_event.is_set():
         return {'error': 'Cancelled'}
     
@@ -358,7 +366,7 @@ def run_global_scan(progress_callback=None, cancel_event=None):
     for uid, sets in bn_nomination_sets.items():
         for s in sets:
             known_noms[s['id']].add(uid)
-    pages = dict((load_from_firebase('nomination_index') or {}).get('pages') or {})
+    pages = dict((previous_index or {}).get('pages') or {})
     read_set_pages(sets_by_id, known_noms, pages, token, progress)
     listed = {bn['osu_id'] for bn in all_bns}
     found = {uid: name for entries in pages.values() for uid, name in entries if uid not in listed}
@@ -370,7 +378,7 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         read_listings(extra)
     for sid, entries in pages.items():
         bset = sets_by_id.get(int(sid))
-        for uid, _ in entries if bset else ():
+        for uid in {uid for uid, _ in entries} if bset else ():
             if uid in hidden_bns:
                 bn_nomination_sets[uid].append(bset)
     total_bns = len(all_bns)

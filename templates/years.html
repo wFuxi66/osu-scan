@@ -32,12 +32,12 @@
 <script>
     {% include '_stage.js' %}
 
-    const FIRST = {{ first_year }}, LAST = {{ last_year }};
+    const FIRST = {{ first_year }}, LAST = {{ last_year }}, FEATURED = {{ featured }};
     // [tab, unit, which of the two scans it comes from]
     const BOARDS = { ranked: ['Mapsets ranked', 'mapsets', 0], gds: ['Guest difficulties', 'guest sets', 0], noms: ['Nominations', 'nominations', 1] };
     const params = new URLSearchParams(location.search);
     const linkedYear = Number(params.get('year'));
-    let year = linkedYear >= FIRST && linkedYear <= LAST ? linkedYear : {{ featured }};
+    let year = linkedYear >= FIRST && linkedYear <= LAST ? linkedYear : FEATURED;
     let board = BOARDS[params.get('board')] ? params.get('board') : 'ranked';
     let mode = MODES.some(([k]) => k === params.get('mode')) ? params.get('mode') : 'all';
     let query = '';
@@ -65,6 +65,8 @@
         history.replaceState(null, '', `${location.pathname}?${p}`);
 
         if (d === 'loading' || !d) return Stage.message('Loading the year…');
+        // In the first days of a year, no scan has published it yet.
+        if (year > FEATURED && (d === 'failed' || !d.last_scan[scan])) return Stage.message(`Nobody yet in ${year}.`);
         // The scans stamp every year they publish, so a missing stamp is a failed read.
         if (d === 'failed' || !d.last_scan[scan]) {
             return Stage.message('This board could not be loaded. <button class="btn main" type="button" onclick="load()">Try again</button>');
