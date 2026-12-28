@@ -241,7 +241,7 @@ class HiddenSetTests(unittest.TestCase):
 class NominationTests(unittest.TestCase):
     names = {10: 'One'}
 
-    def scan(self, modes, nominated, pages=None, index=None, board=None):
+    def scan(self, modes, nominated, pages=None, index=None, load=None):
         pages = pages or {}
         bns = [{'osu_id': 10, 'username': 'One', 'modes': modes, 'is_current': True}]
         stored = {}
@@ -253,7 +253,7 @@ class NominationTests(unittest.TestCase):
         with mock.patch.object(scan_logic, 'get_token', return_value='token'), \
                 mock.patch.object(global_scan.bn_data, 'get_all_bns', return_value=bns), \
                 mock.patch.object(global_scan, 'load_from_firebase',
-                                  side_effect=lambda path='leaderboard': index if path == 'nomination_index' else board or {}), \
+                                  side_effect=load or (lambda path='leaderboard', strict=False: index if path == 'nomination_index' else {})), \
                 mock.patch.object(global_scan, 'fetch_bn_nominations',
                                   side_effect=nominated if callable(nominated) else lambda *a, **k: nominated), \
                 mock.patch.object(global_scan, 'deep_fetch_set', side_effect=lambda sid, t: pages.get(sid)) as read, \
@@ -297,10 +297,31 @@ class NominationTests(unittest.TestCase):
                          [b['total'] for b in first['leaderboard']['top_bns']])
 
     def test_unreadable_index_stops_the_scan_instead_of_losing_the_pages(self):
-        self.scan([], sets(), board={'total_bns_scanned': 1})
-        self.assertEqual(self.stored, {})
-        self.scan([], sets(), board={'total_bns_scanned': 1}, index={'sets': {}})
-        self.assertIn('leaderboard', self.stored)
+        def fails(*paths):
+            def load(path='leaderboard', strict=False):
+                if path in paths and strict:
+                    raise OSError('down')
+            return load
+
+        for down in (('nomination_index',), ('leaderboard',), ('leaderboard', 'nomination_index')):
+            self.scan([], sets(), load=fails(*down))
+            self.assertEqual(self.stored, {}, down)
+        self.scan([], sets(), load=fails())
+        self.assertIn('leaderboard', self.stored, 'nothing published yet is not a failure')
+
+    def test_a_page_that_names_nobody_is_read_once(self):
+        lone = [bset(1, 1, '2012-01-01T00:00:00Z', [('osu', 1)])]
+        self.scan([], lone, {1: {'current_nominations': []}})
+        self.assertEqual(self.read, [1])
+        self.scan([], lone, index=self.stored['nomination_index'])
+        self.assertEqual(self.read, [])
+
+    def test_failed_reads_are_told_from_absent_ones_when_asked(self):
+        with mock.patch.object(global_scan, 'FIREBASE_URL', 'https://example.invalid'), \
+                mock.patch.object(global_scan.requests, 'get', side_effect=OSError('down')):
+            self.assertIsNone(global_scan.load_from_firebase('x'))
+            with self.assertRaises(OSError):
+                global_scan.load_from_firebase('x', strict=True)
 
     def test_nominators_carry_the_name_they_use_now(self):
         with mock.patch.dict(self.names, {10: 'Renamed'}):

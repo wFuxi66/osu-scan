@@ -131,7 +131,8 @@
             this.paint();
             // On a phone the picture sits above the list, so a tap goes up to it.
             if (phone() && !focus) return scrollTo({ top: 0, behavior: 'smooth' });
-            this.reach(i, true);
+            // The keyboard needs the row to be there at once, so it does not wait for a scroll.
+            this.reach(i, !focus);
             if (focus) document.querySelector(`.panel[data-i="${i}"]`)?.focus({ preventScroll: true });
         },
         // Bring a row to the middle. A long way is jumped, and only its end is scrolled.
@@ -154,7 +155,13 @@
 
     $('jump').addEventListener('click', () => Stage.pick(0));
     for (const target of [$('carousel'), window]) target.addEventListener('scroll', () => Stage.draw(), { passive: true });
-    addEventListener('resize', () => { Stage.fit(); Stage.layout(); });
+    let laidOut = rowHeight();
+    addEventListener('resize', () => {
+        Stage.fit();
+        if (laidOut === rowHeight()) return Stage.draw();
+        laidOut = rowHeight();
+        Stage.layout();
+    });
     document.fonts.ready.then(() => Stage.fit());
     $('carousel').addEventListener('click', e => { const p = e.target.closest('.panel'); if (p) Stage.pick(Number(p.dataset.i)); });
     $('carousel').addEventListener('pointerover', e => { const p = e.target.closest('.panel'); if (p) warm(Stage.rows[p.dataset.i]); });

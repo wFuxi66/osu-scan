@@ -91,7 +91,7 @@
     const params = new URLSearchParams(location.search);
     const param = (name, allowed, fallback) => allowed.includes(params.get(name)) ? params.get(name) : fallback;
     // Links shared before the redesign left the board out when it was the nominators.
-    let board = param('board', Object.keys(BOARDS), params.size ? 'bns' : 'mappers');
+    let board = param('board', Object.keys(BOARDS), ['mode', 'loved'].some(k => params.has(k)) ? 'bns' : 'mappers');
     let mode = param('mode', MODES.map(([k]) => k), 'all');
     let scope = param('scope', SCOPES.map(([k]) => k), 'all');
     let withLoved = params.get('loved') !== '0';
@@ -201,7 +201,7 @@
         const all = rowsOf(board);
         Stage.show(matching(all, query), {
             unit: cfg.unit, total: all.length, facts,
-            empty: query ? nobody(query, mode) : 'Nobody on this board.',
+            empty: query ? nobody(query, cfg.on.includes('mode') ? mode : 'all') : 'Nobody on this board.',
         });
     }
 

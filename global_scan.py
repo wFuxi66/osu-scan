@@ -51,8 +51,11 @@ def save_to_firebase(data, path='leaderboard'):
             json.dump(data, f)
         return False
 
-def load_from_firebase(path='leaderboard'):
-    """Loads data from Firebase Realtime Database."""
+def load_from_firebase(path='leaderboard', strict=False):
+    """Loads data from Firebase Realtime Database.
+
+    None is both an absent path and a failed read; `strict` raises on the second.
+    """
     if not FIREBASE_URL:
         # Nested Firebase reads also work against the published offline JSON snapshot.
         parts = path.strip('/').split('/')
@@ -77,6 +80,8 @@ def load_from_firebase(path='leaderboard'):
         return data
     except Exception as e:
         print(f"Error loading from Firebase: {e}")
+        if strict:
+            raise
         return None
 
 
@@ -169,7 +174,7 @@ def read_set_pages(sets_by_id, known, pages, token, progress):
             break
         names = {u['id']: u.get('username') for u in page.get('related_users') or []}
         pages[str(sid)] = [[n['user_id'], names.get(n['user_id']) or f"User_{n['user_id']}"]
-                           for n in page.get('current_nominations') or []]
+                           for n in page.get('current_nominations') or []] or 0     # Firebase drops empty lists
         time.sleep(REQUEST_GAP)
 
 
@@ -302,21 +307,21 @@ def run_global_scan(progress_callback=None, cancel_event=None):
     # that shrank overnight. Publishing that drops every BN it failed to mention, and every duo
     # they were half of, out of the ladder. Measured against what the last good scan found, so
     # there is no magic number to keep up to date.
-    previous = load_from_firebase() or {}
+    # The index holds the set pages read so far: publishing over it after a failed read would
+    # wipe them and cut the total of everyone known only from those pages.
+    try:
+        previous = load_from_firebase(strict=True) or {}
+        previous_index = load_from_firebase('nomination_index', strict=True) or {}
+    except Exception:
+        msg = "The previous scan could not be read. Previous leaderboard kept; re-run to try again."
+        progress(msg)
+        return {'error': msg}
     known = previous.get('total_bns_scanned') or 0
     if list_looks_truncated(len(all_bns), known):
         msg = (f"Only {len(all_bns)} nominators listed, against {known} in the last scan - "
                f"one of the sources is down. Previous leaderboard kept; re-run to try again.")
         progress(msg)
         return {'error': msg, 'total_bns': len(all_bns), 'previous_total_bns': known}
-
-    # The set pages read so far live in here. Taking a failed read for "none yet" would
-    # overwrite them and publish everyone known only from those pages with a cut total.
-    previous_index = load_from_firebase('nomination_index')
-    if previous_index is None and known:
-        msg = "The previous nomination index could not be read. Previous leaderboard kept; re-run to try again."
-        progress(msg)
-        return {'error': msg}
 
     if cancel_event and cancel_event.is_set():
         return {'error': 'Cancelled'}
@@ -366,10 +371,10 @@ def run_global_scan(progress_callback=None, cancel_event=None):
     for uid, sets in bn_nomination_sets.items():
         for s in sets:
             known_noms[s['id']].add(uid)
-    pages = dict((previous_index or {}).get('pages') or {})
+    pages = dict(previous_index.get('pages') or {})
     read_set_pages(sets_by_id, known_noms, pages, token, progress)
     listed = {bn['osu_id'] for bn in all_bns}
-    found = {uid: name for entries in pages.values() for uid, name in entries if uid not in listed}
+    found = {uid: name for entries in pages.values() for uid, name in entries or () if uid not in listed}
     if found:
         progress(f"Found {len(found)} nominators on set pages that no list has.")
         extra = [{'osu_id': uid, 'username': name, 'modes': [], 'is_current': False}
@@ -378,7 +383,7 @@ def run_global_scan(progress_callback=None, cancel_event=None):
         read_listings(extra)
     for sid, entries in pages.items():
         bset = sets_by_id.get(int(sid))
-        for uid in {uid for uid, _ in entries} if bset else ():
+        for uid in {uid for uid, _ in entries or ()} if bset else ():
             if uid in hidden_bns:
                 bn_nomination_sets[uid].append(bset)
     total_bns = len(all_bns)

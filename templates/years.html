@@ -65,11 +65,10 @@
         history.replaceState(null, '', `${location.pathname}?${p}`);
 
         if (d === 'loading' || !d) return Stage.message('Loading the year…');
-        // In the first days of a year, no scan has published it yet.
-        if (year > FEATURED && (d === 'failed' || !d.last_scan[scan])) return Stage.message(`Nobody yet in ${year}.`);
-        // The scans stamp every year they publish, so a missing stamp is a failed read.
+        // The scans stamp every year they publish, so a missing stamp is a failed read, or a
+        // new year that no scan has covered yet.
         if (d === 'failed' || !d.last_scan[scan]) {
-            return Stage.message('This board could not be loaded. <button class="btn main" type="button" onclick="load()">Try again</button>');
+            return Stage.message(`${year > FEATURED ? `Nobody yet in ${year}.` : 'This board could not be loaded.'} <button class="btn main" type="button" onclick="load()">Try again</button>`);
         }
         const boards = Object.fromEntries(Object.keys(BOARDS).map(b => [b, rowsOf(d, b)]));
         Stage.show(matching(boards[board], query), {
