@@ -117,6 +117,12 @@ class ClientTests(unittest.TestCase):
         with broken, self.world.installed(), self.assertRaises(Unreadable):
             self.osu.events(['rank'], 1)
 
+    def test_a_token_answer_without_a_token_is_unreadable(self):
+        for answer in (b'<html>maintenance</html>', b'{}', b'null'):
+            with mock.patch.object(self.world, '_token', lambda _: (200, answer)), self.assertRaises(Unreadable):
+                self.profile()
+        self.assertEqual(self.profile(), self.user.name)
+
     def test_a_revoked_token_is_replaced_once(self):
         self.profile()
         self.assertEqual(self.profile(self.first_only(401)), self.user.name)

@@ -140,8 +140,12 @@ class Osu:
                 if response.status_code != 200:
                     raise Unreadable(f'osu! refused our key ({response.status_code}): check '
                                      'OSU_CLIENT_ID and OSU_CLIENT_SECRET')
-                answer = response.json()
-                self.key.update(token=answer['access_token'], ends=time.time() + answer.get('expires_in', 86400) - 300)
+                try:
+                    answer = response.json()
+                    self.key.update(token=answer['access_token'],
+                                    ends=time.time() + answer.get('expires_in', 86400) - 300)
+                except (ValueError, KeyError, TypeError):
+                    raise Unreadable('token: no key in the answer') from None
             return {'Authorization': f"Bearer {self.key['token']}", 'Accept': 'application/json'}
 
     def get(self, path, kind, params=None, weight=1, holds=None):
