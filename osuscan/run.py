@@ -1,0 +1,131 @@
+"""python -m osuscan.run                 one update: read osu!, compute the boards, publish what changed
+python -m osuscan.run restore FILE    publish again from a saved state, and go on from there"""
+import gzip
+import os
+import sys
+import time
+
+from dotenv import load_dotenv
+
+from . import boards, seed
+from . import state as states
+from .osu import UPDATE_PER_MINUTE, Osu, Unreadable
+from .store import StoreError, connect, nonsense, publish, read_file, read_manifest
+from .update import Update
+
+PATIENCE = 120              # seconds for one read, waits included
+UPDATE_MINUTES = 20         # an update takes about one; this is after a long silence
+FIRST_READ_MINUTES = 300    # GitHub stops a job after 360
+COPY_EVERY = 20 * 3600      # how often the state itself is published, as its own backup
+WRONG_IF_UNDER = 0.9        # share of the profiles read that must agree with our counts
+
+
+def load_state(store, manifest):
+    """The state this computer kept, else the published copy, else one to start from."""
+    local, line = states.load(), (manifest or {}).get('line')
+    if local and (line is None or line == local['line'] and local['updated'] >= manifest.get('copied', 0)):
+        return local
+    # Only "there is no copy" may start over. A copy that cannot be read raises, and the run ends.
+    if manifest and 'state' in manifest['files']:
+        copy = states.parse(read_file(store, 'state', manifest['files']['state'], timeout=180))
+        if copy:
+            print('Going on from the published copy of the state.', flush=True)
+            return copy
+    if local:
+        return local
+    other = os.environ.get('SEED_NS')
+    if other:
+        theirs = connect(other)
+        if copy := read_manifest(theirs):
+            print(f'Starting from the state of {other}.', flush=True)
+            return states.parse(read_file(theirs, 'state', copy['files']['state'], timeout=180))
+    return seed.from_old_data(getattr(store, 'get_old', lambda path: None))
+
+
+def share(state, store, manifest, accept=False):
+    """Compute and publish. Returns False when the result makes no sense and was kept back."""
+    files, totals = boards.build(state)
+    if manifest and not accept:
+        hours = (state['updated'] - manifest.get('updated', 0)) / 3600
+        if problems := nonsense(manifest['totals'], totals, hours):
+            print('::error::Not published, these changed too much: ' + '; '.join(problems), flush=True)
+            return False
+    about = {'updated': state['updated'], 'line': state['line']}
+    if not manifest or state['updated'] - manifest.get('copied', 0) > COPY_EVERY or accept:
+        files['state'], about['copied'] = states.dump(state), state['updated']
+        output('copied', 'yes')
+    written, sent = publish(store, files, totals, manifest, **about)
+    print(f'Published {written} of {len(files)} files, {sent / 1e6:.1f} MB.', flush=True)
+    return True
+
+
+def output(name, value):
+    """For the steps of the workflow that come after this one."""
+    if path := os.environ.get('GITHUB_OUTPUT'):
+        with open(path, 'a') as f:
+            f.write(f'{name}={value}\n')
+
+
+def update():
+    store = connect(os.environ['FIREBASE_NS'] if os.environ.get('FIREBASE_URL') else '')
+    manifest = read_manifest(store)
+    state = load_state(store, manifest)
+    if (quiet := state['quiet_until'] - time.time()) > 0:
+        print(f'osu! asked for silence for another {quiet / 60:.0f} minutes.', flush=True)
+        return 0
+    osu, started = Osu(UPDATE_PER_MINUTE, PATIENCE), time.monotonic()
+    osu.deadline = started + 60 * (UPDATE_MINUTES if state['complete'] else FIRST_READ_MINUTES)
+    work = Update(state, osu, save=lambda: states.save(state))
+    work.run()
+    state['quiet_until'] = int(time.time() + max(0, osu.pacer.held_until - time.monotonic()))
+    states.save(state)
+
+    minutes = (time.monotonic() - started) / 60
+    print(f'\n{sum(osu.requests.values())} requests in {minutes:.1f} minutes:')
+    for kind, n in osu.requests.most_common():
+        print(f'  {kind:<18}{n:>6}{osu.seconds[kind]:>8.0f}s')
+    if not state['complete']:
+        print('The first read is not over. The site keeps the last good data; the next run goes on.', flush=True)
+        return 0
+    if not share(state, store, manifest, accept=os.environ.get('ACCEPT') == 'true'):
+        return 1
+    if work.compared >= 20 and work.agreed < WRONG_IF_UNDER * work.compared:
+        print(f'::error::Only {work.agreed} of {work.compared} profiles agree with our counts.', flush=True)
+        return 1
+    return 0
+
+
+def restore(path):
+    with open(path, 'rb') as f:
+        state = states.parse(f.read())
+    if state is None:
+        print('This file was written by another version.')
+        return 1
+    store = connect(os.environ['FIREBASE_NS'] if os.environ.get('FIREBASE_URL') else '')
+    state['line'] = int(time.time())        # what is kept elsewhere belongs to the past now
+    share(state, store, read_manifest(store), accept=True)
+    states.save(state)
+    return 0
+
+
+def main(arguments):
+    load_dotenv()
+    try:
+        if not arguments:
+            return update()
+        if len(arguments) == 2 and arguments[0] == 'restore':
+            return restore(arguments[1])
+    except (StoreError, Unreadable, gzip.BadGzipFile) as e:
+        print(f'::error::{e}', flush=True)
+        return 1
+    except KeyError as e:
+        if e.args == ('FIREBASE_NS',):
+            print('::error::FIREBASE_NS says where to publish, and it is not set.')
+            return 1
+        raise
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

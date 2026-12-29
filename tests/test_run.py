@@ -1,0 +1,219 @@
+"""The update as the workflow starts it: what reaches the database, and what must never reach it."""
+import contextlib
+import gzip
+import io
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import truth
+from helpers import Killed, reveal, small
+from fake_osu import World
+from osuscan import run
+from osuscan.store import Firebase, read_file, read_manifest
+
+URL, SECRET = 'https://fake.firebaseio.test', 'database-secret'
+
+
+class RunCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state_file = os.path.join(folder.name, 'state.json.gz')
+        env = mock.patch.dict(os.environ, {
+            'FIREBASE_URL': URL, 'FIREBASE_SECRET': SECRET, 'FIREBASE_NS': 'dev', 'STATE_FILE': self.state_file})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ('SEED_NS', 'ACCEPT', 'GITHUB_OUTPUT'):
+            os.environ.pop(name, None)
+        self.world = self.new_world()
+
+    def new_world(self):
+        world = small()
+        reveal(world)
+        world.firebase.url, world.firebase.secret = URL, SECRET
+        return world
+
+    def run_it(self, *arguments, fail=None, **env):
+        out = io.StringIO()
+        self.world.fail(fail)
+        try:
+            with mock.patch.dict(os.environ, env), mock.patch.object(run, 'load_dotenv'), \
+                    self.world.installed(), contextlib.redirect_stdout(out):
+                return run.main(list(arguments))
+        finally:
+            self.world.fail(None)
+            self.log = out.getvalue()
+            self.assertNotIn(SECRET, self.log)
+            self.assertNotIn('osu-secret', self.log)
+
+    def published(self, namespace='dev'):
+        """Every file a visitor can reach, read back the way the site reads it."""
+        with self.world.installed():
+            store = Firebase(URL, SECRET, namespace)
+            manifest = read_manifest(store)
+            return {name: json.loads(gzip.decompress(read_file(store, name, version)), object_hook=numbers)
+                    for name, version in manifest['files'].items() if name != 'state'}
+
+    def assert_true(self):
+        self.assertEqual(truth.differences(truth.figures(truth.boards(self.world)),
+                                           truth.figures_of_files(self.published())), [])
+
+
+def numbers(table):
+    """JSON turned the ids into text."""
+    return {int(k) if k.isdigit() else k: v for k, v in table.items()}
+
+
+class RunTests(RunCase):
+    def test_publishes_the_truth_then_only_what_changed(self):
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assert_true()
+        first, down = self.world.firebase.uploaded, self.world.firebase.downloaded
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertLess(self.world.firebase.uploaded - first, first / 3)
+        self.assertIn('requests in', self.log)
+        self.world.advance(1)
+        down = self.world.firebase.downloaded
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertLess(self.world.firebase.downloaded - down, 20_000, 'an update reads the manifest only')
+
+    def test_old_files_go_away(self):
+        for _ in range(6):
+            self.assertEqual(self.run_it(), 0, self.log)
+            self.world.advance(5)
+        manifest = self.world.firebase.get('dev/v2/manifest')
+        kept = self.world.firebase.get('dev/v2/files')
+        self.assertLessEqual(len(kept['mappers']), 2)
+        self.assertIn(dict(manifest['files'])['mappers'], kept['mappers'])
+
+    def test_never_touches_the_old_paths_or_another_namespace(self):
+        self.world.firebase.update({'dev/bn_years/x': 1, 'preprod/mappers/x': 2})
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertEqual(self.world.firebase.get('preprod'), {'mappers': {'x': 2}})
+        self.assertEqual(self.world.firebase.get('dev/bn_years'), {'x': 1})
+
+    def test_a_lost_state_goes_on_from_the_published_copy(self):
+        self.run_it()
+        os.remove(self.state_file)
+        self.world.advance(1)
+        before = sum(self.world.counts.values())
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertIn('published copy', self.log)
+        self.assertLess(sum(self.world.counts.values()) - before, 60)
+
+    def test_a_copy_that_cannot_be_read_stops_the_run_instead_of_starting_over(self):
+        self.run_it()
+        os.remove(self.state_file)
+        before = json.dumps(self.world.firebase.get('dev'))
+        self.assertEqual(self.run_it(fail=lambda q: 503 if '/files/state/' in q.path else None), 1)
+        self.assertEqual(json.dumps(self.world.firebase.get('dev')), before)
+        self.assertFalse(os.path.exists(self.state_file))
+
+    def test_a_write_that_fails_leaves_the_last_good_boards(self):
+        self.run_it()
+        before = self.published()
+        self.world.advance(12)
+        self.assertEqual(self.run_it(fail=lambda q: 503 if q.method == 'PATCH' else None), 1)
+        self.assertEqual(self.published(), before)
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertNotEqual(self.published(), before)
+
+    def test_a_first_read_that_is_cut_goes_on_and_publishes_only_when_whole(self):
+        def cut(request):
+            left[0] -= 1
+            if not left[0]:
+                raise Killed
+        left = [60]
+        with mock.patch('osuscan.update.SAVE_EVERY', 5), self.assertRaises(Killed):
+            self.run_it(fail=cut)
+        self.assertIsNone(self.world.firebase.get('dev'))
+        while self.world.firebase.get('dev') is None:
+            self.assertEqual(self.run_it(), 0, self.log)
+        self.assert_true()
+
+    def test_boards_that_shrink_are_kept_back_until_someone_accepts_them(self):
+        self.run_it()
+        before = self.published()
+        for bset in [s for s in self.world.sets.values() if s.status == 'ranked'][::2]:
+            self.world.delete(bset.id)
+        with mock.patch('osuscan.update.MISSING_PER_PAGE', 1000):     # as if it had got through
+            self.world.sleep(40 * 86400)
+            code = self.run_it()
+            self.assertEqual(code, 1, self.log)
+            self.assertIn('Not published', self.log)
+            self.assertEqual(self.published(), before)
+            self.assertEqual(self.run_it(ACCEPT='true'), 0, self.log)
+        self.assertNotEqual(self.published(), before)
+
+    def test_restore_brings_back_the_boards_of_a_saved_state(self):
+        self.run_it()
+        before = self.published()
+        with open(self.state_file, 'rb') as f:
+            saved = f.read()
+        self.world.advance(24)
+        self.run_it()
+        self.assertNotEqual(self.published(), before)
+        kept = self.state_file + '.old'
+        with open(kept, 'wb') as f:
+            f.write(saved)
+        with open(self.state_file, 'rb') as f:
+            newer = f.read()
+        self.assertEqual(self.run_it('restore', kept), 0, self.log)
+        self.assertEqual(self.published(), before)
+        # The workflow still has the state from before the restore: it must not win.
+        with open(self.state_file, 'wb') as f:
+            f.write(newer)
+        self.world.advance(1)
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertIn('published copy', self.log)
+
+    def test_says_where_it_publishes_or_does_nothing(self):
+        os.environ.pop('FIREBASE_NS')
+        self.assertEqual(self.run_it(), 1)
+        self.assertIn('FIREBASE_NS', self.log)
+        self.assertEqual(sum(self.world.counts.values()), 0)
+
+    def test_a_long_silence_asked_by_osu_outlives_the_run(self):
+        self.run_it()
+        self.world.advance(1)
+        self.run_it(fail=lambda q: (429, 7200) if 'osu.ppy.sh' in q.url else None)
+        before = self.world.counts.copy()
+        self.run_it()
+        asked = {k: n - before[k] for k, n in self.world.counts.items() if n - before[k]}
+        self.assertEqual([kind for kind in asked if not kind.startswith('firebase')], [], self.log)
+        self.world.advance(3)
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertIn('requests in', self.log)
+
+
+class SeedTests(RunCase):
+    def new_world(self):
+        world = World(1)
+        world.firebase.url, world.firebase.secret = URL, SECRET
+        return world
+
+    def test_the_old_data_saves_requests_and_changes_no_figure(self):
+        path = os.path.join(os.path.dirname(__file__), 'old_boards.json.gz')
+        with gzip.open(path) as f:
+            old = json.load(f)['published']
+        self.assertEqual(self.run_it(), 0, self.log)
+        plain, asked = self.published(), sum(self.world.counts.values())
+
+        self.world = self.new_world()
+        os.remove(self.state_file)
+        stamp = '2026-12-27T00:00:00+00:00'
+        for name in ('mappers', 'leaderboard', 'nomination_index'):
+            old[name]['last_scan'] = stamp
+        self.world.firebase.update({f'dev/{name}': value for name, value in old.items()})
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertIn('Starting from the old data', self.log)
+        self.assertLess(sum(self.world.counts.values()), asked * 0.6)
+        found = truth.differences(truth.figures_of_files(plain), truth.figures_of_files(self.published()))
+        self.assertEqual([str(f)[:400] for f in found], [])
+
+
+if __name__ == '__main__':
+    unittest.main()

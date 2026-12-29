@@ -54,3 +54,6 @@ mapper_scan_cache.pickle
 mapper_scan_cache.pickle.tmp
 preprod_scan_cache.pickle
 preprod_scan_cache.pickle.tmp
+
+# Kept: the reference of the tests
+!tests/old_boards.json.gz
