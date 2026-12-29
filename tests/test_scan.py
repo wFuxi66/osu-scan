@@ -12,7 +12,7 @@ from osuscan.osu import SITE_PER_MINUTE, NotFound, Osu, Unreadable
 from osuscan.published import Published
 from osuscan import scan as scan_module
 from osuscan.scan import MOST_SINGLE_READS, SCANS, scan
-from osuscan.store import Firebase, StoreError, publish
+from osuscan.store import Firebase, StoreError, publish, read_manifest
 
 REAL_SLEEP = time.sleep
 NAMES = {'gd': 'guests', 'nominators': 'nominators', 'gd_hosts': 'hosts', 'bn': 'nominated'}
@@ -289,6 +289,12 @@ class PublishedTests(Case):
                     REAL_SLEEP(0.01)
                 [t.join() for t in threads]
         self.assertEqual(got, [self.published.manifest['files']['home']] * 6)
+
+    def test_a_file_cleaned_up_since_our_manifest_is_asked_for_again(self):
+        with self.world.installed():
+            for content in ([1], [2]):      # a replaced file stays for one update more
+                publish(self.store, {'year/2008': content}, {}, read_manifest(self.store))
+            self.assertEqual(self.published.content('year/2008'), [2])
 
     def test_a_refresh_keeps_what_it_read_ahead(self):
         with self.world.installed():

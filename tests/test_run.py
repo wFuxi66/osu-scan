@@ -265,16 +265,23 @@ class RunTests(RunCase):
         self.assertIsNone(self.world.firebase.get('preprod/v2/manifest'))
         self.assertEqual(self.run_it(**live), 0, self.log)
 
-    def test_a_first_read_that_osu_disagrees_with_is_not_published(self):
-        real = Osu.profile
+    def test_a_first_read_that_osu_disagrees_with_is_not_published_and_a_later_one_is_reported(self):
+        real, more = Osu.profile, 5
 
         def off(osu, who, key='id'):
             answer = real(osu, who, key)
-            return {**answer, 'guest_beatmapset_count': answer['guest_beatmapset_count'] + 5}
+            return {**answer, 'guest_beatmapset_count': answer['guest_beatmapset_count'] + more}
         with mock.patch.object(Osu, 'profile', off):
             self.assertEqual(self.run_it(), 1, self.log)
         self.assertIn('profiles agree with our counts', self.log)
         self.assertIsNone(self.world.firebase.get('dev/v2/manifest'))
+        self.assertEqual(self.run_it(), 0, self.log)
+        before = self.world.firebase.get('dev/v2/manifest')['updated']
+        self.world.sleep(3 * 86400)
+        more = 7        # another difference than the one already known
+        with mock.patch.object(Osu, 'profile', off):
+            self.assertEqual(self.run_it(), 1, self.log)
+        self.assertGreater(self.world.firebase.get('dev/v2/manifest')['updated'], before, 'published all the same')
 
     def test_one_map_with_unreadable_authors_does_not_hold_back_every_update(self):
         self.run_it()

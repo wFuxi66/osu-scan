@@ -18,6 +18,7 @@ from osuscan.published import Published
 from osuscan.store import StoreError, connect, publish
 
 BROWSER = {'Accept-Encoding': 'gzip'}
+OUR_OSU = site.osu        # with the limits visitors meet; the tests replace it
 
 
 class SettingsTests(unittest.TestCase):
@@ -206,6 +207,17 @@ class ScanTests(WebCase):
         before = sum(self.world.counts.values())
         self.assertIn('could not be read just now', self.ask(address).get_data(as_text=True))
         self.assertEqual(sum(self.world.counts.values()), before)
+        with self.world.installed():
+            self.world.sleep(300)
+        self.assertNotIn('could not be read just now', self.ask(address).get_data(as_text=True), 'and soon made again')
+
+    def test_a_scan_ends_in_time_whatever_osu_does(self):
+        user = self.someone()
+        for _ in range(8):
+            self.world.new_set(user.id, status='ranked')
+        slow, began = lambda q: self.world.sleep(14) if 'osu.ppy.sh' in q.url else None, self.world.now
+        self.assertEqual(self.scan(user.name, 'nominators', fail=slow).status_code, 200)
+        self.assertLess((self.world.now - began).total_seconds(), 45)
 
     def test_a_result_our_database_cannot_give_is_not_a_missing_page(self):
         page = self.ask(f'/results_view/gd-{self.someone().id}', fail=firebase_down)
@@ -213,7 +225,7 @@ class ScanTests(WebCase):
         self.assertNotIn('expired', page.get_data(as_text=True))
 
     def test_many_visitors_get_our_own_data_and_no_false_alarm(self):
-        site.osu = Osu(15, patience=20, queue=3)
+        site.osu = OUR_OSU
         users = [u for u in self.world.users.values() if u.visible][:24]
         for n, user in enumerate(users):
             address = self.scan(user.name, headers={'X-Forwarded-For': f'9.9.9.{n}'}).get_json()['result']

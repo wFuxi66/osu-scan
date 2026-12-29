@@ -117,6 +117,12 @@ class ShortReads(Case):
                 work.compare_totals()
             self.assertEqual('totals' in work.state['done'], complete)
 
+    def test_a_total_osu_does_not_give_stops_nothing(self):
+        work = Update(state.new(), unittest.mock.Mock(total=lambda status: None))
+        with unittest.mock.patch('builtins.print'):
+            work.compare_totals()
+        self.assertIn('totals', work.state['done'])
+
     def test_the_total_is_not_the_capped_one(self):
         # 2026-12-29: osu! said 13,478 while it had 62,392, and nothing would have noticed 48,000 missing maps.
         with unittest.mock.patch.object(fake_osu, 'TOTAL_CAP', 50), self.world.installed():

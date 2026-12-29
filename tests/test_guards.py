@@ -10,9 +10,9 @@ from unittest import mock
 
 import truth
 from helpers import Site, reveal, small
-from osuscan import state, store
+from osuscan import guild, state, store
 from osuscan.osu import Osu
-from osuscan.rules import Map, record
+from osuscan.rules import Map, nomination_modes, record
 from osuscan.update import GiveUp, Update
 
 ANSWER = {'id': 5, 'user_id': 1, 'status': 'ranked', 'creator': 'x', 'beatmaps': [
@@ -37,6 +37,10 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(record({**ANSWER, 'nominations_summary': {'current': 3}})['noms_least'], 3)
         named = {**ANSWER, 'nominations_summary': {'current': 3}, 'current_nominations': [{'user_id': 7}]}
         self.assertNotIn('noms_least', record(named))
+
+    def test_a_nomination_in_two_modes_counts_under_the_main_one_of_the_set(self):
+        bset = {'maps': [], 'modes': ['taiko'], 'noms': {7: 'osu,taiko'}}
+        self.assertEqual(nomination_modes(bset, 7, []), ['taiko', 'osu'])
 
 
 class StateFileTests(unittest.TestCase):
@@ -268,6 +272,12 @@ class UpdateTests(unittest.TestCase):
         self.site.saved = state.dump(kept)
         self.site.update(1, fail=lambda q: 500 if q.kind == 'listing' else None)
         self.assertEqual(set(self.site.state()['sets'][bset.id]['noms']), {uid for uid, _ in bset.noms})
+
+    def test_a_nominator_without_modes_on_the_guild_keeps_the_ones_we_know(self):
+        work = Update({**state.new(), 'people': {7: {**state.person('x'), 'modes': ['taiko']}}}, None)
+        with mock.patch.object(guild, 'nominators', lambda: [(7, 'x', [])]):
+            work.read_guild()
+        self.assertEqual(work.people[7]['modes'], ['taiko'])
 
     def test_a_missed_qualified_map_is_found_within_a_day(self):
         sid = self.world.new_set(status='qualified')
