@@ -21,6 +21,7 @@ const END = `for (const e of [document.scrollingElement, document.querySelector(
 const MIDDLE = `for (const e of [document.scrollingElement, document.querySelector('#carousel')]) if (e) e.scrollTop = 2500`;
 const type = text => `const q = document.querySelector('#q'); q.focus({ preventScroll: true }); q.value = '${text}'; q.dispatchEvent(new Event('input'))`;
 const STATES = {
+    'plays-last': ['/leaderboard', `Stage.pick(Stage.rows.length - 1)`],
     'home': ['/'],
     'home-end': ['/', END],
     'plays': ['/leaderboard'],
@@ -85,6 +86,9 @@ function look() {
         if (!phone && (middle < list.top + list.height * .1 || middle > list.top + list.height * .9)) continue;      // fading out
         if (e.clientWidth < 76 && e.scrollWidth > e.clientWidth) found.add(`no room for the name: ${name(e)}`);
     }
+    // Drawn past its left edge, a row loses its slant and its round corners.
+    if (!phone) for (const e of all('.panel')) if (box(e).left < list.left && box(e).bottom > list.top && box(e).top < list.bottom) found.add(`cut off by the list: ${name(e)}`);
+    for (const e of all('.seg button[aria-pressed=true]')) if (box(e).height < box(e.parentNode).height - 1) found.add(`does not fill its bar: ${name(e)}`);
     for (const e of all('.slant [aria-pressed=true]')) if (box(e).left < 0 || box(e).right > innerWidth) found.add(`open board out of view: ${name(e)}`);
     if (page.querySelector('.slant [aria-pressed=true]') && !all('.slant [aria-pressed=true]').length && scrollY < 100) found.add('open board out of view');
     const [head, info] = document.querySelector('.left')?.children || [];
