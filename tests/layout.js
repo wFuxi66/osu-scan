@@ -129,6 +129,24 @@ async function check({ send, run, errors }, [width, height], state) {
     return [...found, ...errors].map(what => `${width}x${height} ${state}: ${what}`);
 }
 
+// Boards open on their first place, until the visitor chooses somebody.
+async function checkFollowing({ send, run }) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `${SITE}/years?year=2020` });
+    await sleep(2500);
+    const after = async action => { await run(`{ ${action} }`); await sleep(1500); return run('({ place: Stage.rows.indexOf(Stage.picked), id: Stage.picked.id })'); };
+    const first = await after(''), next = await after('goTo(2021)');
+    const other = await after(`Stage.pick(Stage.rows.findIndex((r, i) => i > 5 && loaded[2020].ranked.some(([id]) => id === r.id)))`);
+    const back = await after('goTo(2020)'), reset = await after(`$('jump').click()`), last = await after('goTo(2021)');
+    const searched = await after(`$('q').value = 'sotarks'; $('q').dispatchEvent(new Event('input'))`);
+    const cleared = await after(`$('q').value = ''; $('q').dispatchEvent(new Event('input'))`);
+    return [[first.place === 0 && next.place === 0, 'a year opens on somebody else than its first place'],
+        [other.id === back.id, 'the person chosen is lost in another year'],
+        [reset.place === 0 && last.place === 0, '“Back to 1st” still follows the person chosen before'],
+        [searched.id === cleared.id, 'the person searched for is lost when the search is cleared'],
+    ].filter(([fine]) => !fine).map(([, what]) => what);
+}
+
 async function main() {
     if (PICTURES) fs.mkdirSync(PICTURES, { recursive: true });
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-'));
@@ -143,6 +161,7 @@ async function main() {
             const tab = await openTab();
             for (let job; job = jobs.shift();) found.push(...await check(tab, ...job));
         }));
+        found.push(...await checkFollowing(await openTab()));
         console.log(found.sort().join('\n') || `Nothing wrong on ${total} screens.`);
         return found.length ? 1 : 0;
     } finally {

@@ -75,16 +75,21 @@ function mapLine(r) {
     return title ? `<p class="mapline">Most played map: <a href="https://osu.ppy.sh/beatmapsets/${id}" target="_blank" rel="noopener">${esc(artist)} - ${esc(title)}</a></p>` : '';
 }
 
+const searching = () => $('q').value.trim();
+
 const Stage = {
     rows: [], picked: null, opt: {}, info: '',
+    followed: null,     // whoever the visitor chose or searched for; without one, every board opens on its first place
 
     // opt: { unit, total, where, facts(row) -> [[label, value, note]], empty: [text, button], stay }
     show(rows, opt) {
         const same = (a, b) => a.id === b.id && a.id2 === b.id2 && a.mode === b.mode;
         const alike = (a, b) => b && same(a, b) && a.v === b.v && a.rank === b.rank && a.art?.[0] === b.art?.[0];
-        const before = this.rows, known = this.picked && rows.find(r => same(r, this.picked));
+        const wanted = opt.stay ? this.picked : this.followed;
+        const before = this.rows, known = wanted && rows.find(r => same(r, wanted));
         this.rows = rows; this.opt = opt;
         this.picked = known || rows[0] || null;
+        if (searching() && this.picked) this.followed = this.picked;
         if (!rows.length) return this.message(...opt.empty);
         $('said').textContent = '';
         if (opt.stay && known && before.length) {
@@ -97,7 +102,7 @@ const Stage = {
         $('carousel').innerHTML = '<div class="track"></div>';
         this.paint();
         this.layout();
-        // Whoever was on screen stays on screen, wherever they stand on this board.
+        // Whoever is followed is on screen, wherever they stand on this board.
         if (!phone()) this.reach(rows.indexOf(this.picked));
     },
     message(html, action = '') {
@@ -206,6 +211,7 @@ const Stage = {
     pick(i, focus) {
         if (!this.rows[i]) return;
         this.picked = this.rows[i];
+        this.followed = i || searching() ? this.picked : null;
         this.paint();
         // On a phone the picture sits above the list, so a tap goes up to it.
         if (phone() && !focus) return scrollTo({ top: 0, behavior: glide() });
