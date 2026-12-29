@@ -1,4 +1,5 @@
 """The one client: it stays under the limit, waits when told to, and never mixes up its three answers."""
+import json
 import threading
 import time
 import unittest
@@ -116,6 +117,18 @@ class ClientTests(unittest.TestCase):
         broken = mock.patch.object(self.world, '_events_page', lambda *a: (200, {}))
         with broken, self.world.installed(), self.assertRaises(Unreadable):
             self.osu.events(['rank'], 1)
+
+    def test_an_answer_of_another_shape_is_unreadable_for_every_read(self):
+        reads = {'_events_page': lambda: self.osu.events(['rank'], 1), '_search': self.osu.search, '_set_page': lambda: self.osu.mapset(1),
+                 '_beatmaps': lambda: self.osu.beatmaps([1]), '_users': lambda: self.osu.names([1]),
+                 '_user': lambda: self.osu.profile(1), '_listing': lambda: self.osu.whole_listing(1, 'ranked')}
+        for name, read in reads.items():
+            for odd in (None, {}, [], 'text', 5, {'error': None}):
+                if name == '_listing' and odd == []:
+                    continue        # they have none
+                with self.subTest(read=name, answer=odd), mock.patch.object(self.world, name, lambda *_: (200, json.dumps(odd).encode())), \
+                        self.world.installed(), self.assertRaises(Unreadable):
+                    read()
 
     def test_a_token_answer_without_a_token_is_unreadable(self):
         for answer in (b'<html>maintenance</html>', b'{}', b'null'):

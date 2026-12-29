@@ -148,8 +148,8 @@ class Osu:
                     raise Unreadable('token: no key in the answer') from None
             return {'Authorization': f"Bearer {self.key['token']}", 'Accept': 'application/json'}
 
-    def get(self, path, kind, params=None, weight=1, holds=None):
-        """The JSON of an answer. One without the key it should hold is broken, not empty."""
+    def get(self, path, kind, params=None, weight=1, *, holds):
+        """The JSON of an answer. One without the key it `holds`, or that is no list (`holds` None), is broken, not empty."""
         deadline = time.monotonic() + self.patience
         if self.deadline is not None:
             deadline = min(deadline, self.deadline)
@@ -169,8 +169,8 @@ class Osu:
             answer = response.json()
         except ValueError:
             raise Unreadable(f'{kind}: not JSON') from None
-        if holds and holds not in answer:
-            raise Unreadable(f'{kind}: no {holds} in the answer')
+        if not isinstance(answer, dict if holds else list) or holds and answer.get(holds) is None:
+            raise Unreadable(f'{kind}: no {holds or "list"} in the answer')
         self.answers += 1
         return answer
 
@@ -195,7 +195,7 @@ class Osu:
         return None if n == 10_000 else n
 
     def mapset(self, sid):
-        return self.get(f'beatmapsets/{sid}', 'mapsets')
+        return self.get(f'beatmapsets/{sid}', 'mapsets', holds='status')
 
     def beatmaps(self, ids):
         """Difficulties with all their authors, which listings leave out."""
@@ -207,11 +207,11 @@ class Osu:
         return {u['id']: u['username'] for u in users}
 
     def profile(self, who, key='id'):
-        return self.get(f'users/{requests.utils.quote(str(who), safe="")}', 'profiles', {'key': key})
+        return self.get(f'users/{requests.utils.quote(str(who), safe="")}', 'profiles', {'key': key}, holds='username')
 
     def listing(self, uid, kind, offset=0):
         """Up to 100 of someone's mapsets: ranked (with qualified), loved, guest or nominated."""
-        return self.get(f'users/{uid}/beatmapsets/{kind}', f'{kind} lists', {'limit': 100, 'offset': offset})
+        return self.get(f'users/{uid}/beatmapsets/{kind}', f'{kind} lists', {'limit': 100, 'offset': offset}, holds=None)
 
     def whole_listing(self, uid, kind):
         """{id: mapset}. One that moves between two pages is listed twice, and kept once."""
