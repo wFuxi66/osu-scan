@@ -981,8 +981,41 @@ button {
 }
 
 .menu label > span {
+    position: relative;
     display: block;
+    padding-left: 54px;
     transform: skewX(10deg);
+}
+
+/* Somebody, and in pink what they did. */
+.menu svg {
+    position: absolute;
+    top: calc(50% - 18px);
+    left: 0;
+    width: 36px;
+    height: 36px;
+    overflow: visible;
+    fill: none;
+    stroke: var(--pink-hot);
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.menu .who {
+    stroke: #fff;
+}
+
+.menu .full {
+    fill: var(--pink-hot);
+}
+
+.menu label:has(:checked) :is(svg, .who) {
+    stroke: currentColor;
+}
+
+.menu label:has(:checked) .full {
+    fill: currentColor;
 }
 
 .menu b {
@@ -1485,6 +1518,7 @@ footer .support span {
     .carousel {
         flex: none;
         overflow: visible;
+        margin-left: 0;
         padding: 4px 8px 14px;
         -webkit-mask: none;
         mask: none;
@@ -1517,7 +1551,6 @@ footer .support span {
 
     .to-row {
         display: block;
-        margin-left: 0;
         margin-left: auto;
         padding: 9px 14px;
         font-size: 14px;

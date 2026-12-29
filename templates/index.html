@@ -23,14 +23,15 @@
             </div>
             <p class="notice" id="alert" role="alert" hidden></p>
         </div>
+        {% macro icon() %}<svg viewBox="0 0 24 24" aria-hidden="true"><path class="who" d="M4.3 7a4.2 4.2 0 1 0 8.4 0 4.2 4.2 0 1 0-8.4 0M1.5 20.5c0-4.3 3-7 7-7 1.3 0 2.5.3 3.5.8" />{{ caller() }}</svg>{% endmacro %}
         <fieldset class="menu" aria-label="What to look up">
-            <label><input type="radio" name="mode" value="gd" checked><span><b>Who guest-mapped for me</b>
+            <label><input type="radio" name="mode" value="gd" checked><span>{% call icon() %}<path d="M22.5 17.5h-8m3.7-3.7-3.7 3.7 3.7 3.7" />{% endcall %}<b>Who guest-mapped for me</b>
                     <small>The mappers who turn up on the most sets you host.</small></span></label>
-            <label><input type="radio" name="mode" value="gd_hosts"><span><b>Who I guest-mapped for</b>
+            <label><input type="radio" name="mode" value="gd_hosts"><span>{% call icon() %}<path d="M14 17.5h8m-3.7-3.7 3.7 3.7-3.7 3.7" />{% endcall %}<b>Who I guest-mapped for</b>
                     <small>The hosts whose sets you turn up on most often.</small></span></label>
-            <label><input type="radio" name="mode" value="nominators"><span><b>Who nominated me</b>
+            <label><input type="radio" name="mode" value="nominators"><span>{% call icon() %}<path d="m14.3 17.7 2.9 2.9 5.3-6" />{% endcall %}<b>Who nominated me</b>
                     <small>The nominators who pushed the most of your sets to ranked.</small></span></label>
-            <label><input type="radio" name="mode" value="bn"><span><b>Who a nominator favours</b>
+            <label><input type="radio" name="mode" value="bn"><span>{% call icon() %}<path class="full" d="M18.3 22c-3-2.1-4.5-3.7-4.5-5.5a2.3 2.3 0 0 1 4.5-.8 2.3 2.3 0 0 1 4.5.8c0 1.8-1.5 3.4-4.5 5.5z" />{% endcall %}<b>Who a nominator favours</b>
                     <small>Enter a nominator instead: the mappers they sign off on most.</small></span></label>
         </fieldset>
     </form>
