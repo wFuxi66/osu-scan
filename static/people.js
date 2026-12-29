@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const PAGE = JSON.parse($('page').textContent);     // what the server wrote into this page
 const whole = new Intl.NumberFormat('en-US');       // much faster than toLocaleString
 const num = n => whole.format(n || 0);
+// The phone layout. Asking for innerWidth would lay the page out again each time.
+const narrow = matchMedia('(max-width: 1199px)');
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const ordinal = n => num(n) + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };

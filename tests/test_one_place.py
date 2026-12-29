@@ -42,8 +42,8 @@ class OnePlaceTests(unittest.TestCase):
 
     def test_the_phone_layout_starts_at_one_width(self):
         found = []
-        for name in ('static/stage.js', 'templates/style.css'):
-            with open(os.path.join(ROOT, name), encoding='utf-8') as f:
+        for path in [*glob.glob(os.path.join(ROOT, 'static', '*.js')), os.path.join(ROOT, 'templates', 'style.css')]:
+            with open(path, encoding='utf-8') as f:
                 found += re.findall(r"(?:@media |matchMedia\(')\(max-width: (1\d{3})px\)", f.read())
         self.assertEqual((len(found), len(set(found))), (2, 1), found)
 

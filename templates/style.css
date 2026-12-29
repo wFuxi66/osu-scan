@@ -1368,7 +1368,7 @@ footer .support span {
     }
 }
 
-/* Same width as `narrow` in static/stage.js. Any wider layout needs it for the names in the list. */
+/* Same width as `narrow` in static/people.js. Any wider layout needs it for the names in the list. */
 @media (max-width: 1199px) {
     .topbar {
         gap: 8px;

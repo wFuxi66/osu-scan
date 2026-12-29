@@ -102,10 +102,10 @@ function winners(d) {
 /* ---- the picture changes while nobody is doing anything ---- */
 
 const CHANGE_EVERY = 12000;     // ms
-const narrow = matchMedia('(max-width: 1199px)');       // phones: it is their mobile data
 let queue = [], paused = false, fetching = false;       // the queue holds [row, role], the next picture first
 
-const busy = () => paused || running || document.hidden || narrow.matches || scrollY > innerHeight / 2
+const busy = () => paused || running || document.hidden || scrollY > innerHeight / 2
+    || narrow.matches       // phones: it is their mobile data
     || document.activeElement === $('who') || $('who').value;
 
 function showNext(loaded) {

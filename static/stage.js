@@ -1,7 +1,5 @@
 // Song select, on the boards, the years and the results: whoever is picked fills the left of
 // the screen, the list runs down the right.
-// Asking for innerWidth would lay the page out again each time.
-const narrow = matchMedia('(max-width: 1199px)');
 const phone = () => narrow.matches;
 const rowHeight = () => phone() ? 71 : 77;      // a panel and its gap, as in templates/style.css
 const glide = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
