@@ -8,7 +8,7 @@ from helpers import Site, reveal, small
 from osuscan import boards
 
 FIGURES = {'mappers': ('mappers', ['ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays']),
-           'favs': ('mappers', ['favs', 'lovedFavs']), 'sets': ('profiles', ['rankedSets', 'lovedSets', 'guestSets'])}
+           'favs': ('mappers', ['favs', 'lovedFavs']), 'sets': ('profiles', ['rankedSets', 'lovedSets'])}
 
 
 class TopTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class TopTests(unittest.TestCase):
         cls.true = {board: {uid: sum(total(f[name]) for name in names) for uid, f in true[what].items()}
                     for board, (what, names) in FIGURES.items()}
         for row in old['mappers']['mappers']:       # a hidden account has no profile to compare with
-            cls.true['sets'].setdefault(row['osu_id'], row['sets'])
+            cls.true['sets'].setdefault(row['osu_id'], row['own_sets'])
         cls.true['sets'][cls.lucky] += 2
         cls.true['subs'] = true['subs']
         cls.true['bns'] = {uid: sum(n[1].values()) for uid, n in true['nominators'].items()}

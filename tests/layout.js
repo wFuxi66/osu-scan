@@ -147,6 +147,18 @@ async function checkFollowing({ send, run }) {
     ].filter(([fine]) => !fine).map(([, what]) => what);
 }
 
+// The main page names the first of every board, with their figure. The boards work both out again.
+async function checkMainPage({ send, run }) {
+    const { all_time: firsts } = await (await fetch(`${SITE}/data/home`)).json(), wrong = [];
+    for (const { board, v } of firsts) {
+        await send('Page.navigate', { url: `${SITE}/leaderboard?board=${board}` });
+        await sleep(2500);
+        const there = await run('settled("mappers") && settled("nominators") && BOARDS[board].files.every(f => got[f]) && rowsOf(board)[0].v');
+        if (there !== v) wrong.push(`the main page says ${v} for ${board}, the board says ${there}`);
+    }
+    return wrong;
+}
+
 async function main() {
     if (PICTURES) fs.mkdirSync(PICTURES, { recursive: true });
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-'));
@@ -161,7 +173,7 @@ async function main() {
             const tab = await openTab();
             for (let job; job = jobs.shift();) found.push(...await check(tab, ...job));
         }));
-        found.push(...await checkFollowing(await openTab()));
+        found.push(...(await Promise.all([checkFollowing, checkMainPage].map(async check => check(await openTab())))).flat());
         console.log(found.sort().join('\n') || `Nothing wrong on ${total} screens.`);
         return found.length ? 1 : 0;
     } finally {

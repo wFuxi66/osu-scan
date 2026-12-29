@@ -12,9 +12,10 @@ const BOARDS = {
             'Plays on busy maps are read again every day, on every other map within a week.'],
     },
     sets: {
-        tab: 'Most ranked sets', unit: 'mapsets', on: ['scope', 'mode', 'loved', 'leaveOut'], files: ['mappers'],
+        tab: 'Most ranked sets', unit: 'mapsets', on: ['scope', 'mode', 'loved', 'leaveOut'], files: ['mappers'], opens: 'own',
         desc: 'The counts osu! shows on each profile.',
-        notes: ['Host is the ranked count on a profile, plus loved if you keep it on. Guest is the guest participation count. osu! includes qualified sets in both, and loved ones in the guest count.',
+        notes: ['The board opens on the sets a mapper hosted. Guest and Both also count the sets they only made a difficulty for.',
+            'Host is the ranked count on a profile, plus loved if you keep it on. Guest is the guest participation count. osu! includes qualified sets in both, and loved ones in the guest count.',
             'A set counts under one mode: the one the mapper made the most difficulties in.',
             'The counts are updated every hour.'],
     },
@@ -59,7 +60,9 @@ const param = (name, allowed, fallback) => allowed.includes(params.get(name)) ? 
 // Links shared before the redesign left the board out when it was the nominators.
 let board = param('board', Object.keys(BOARDS), ['mode', 'loved'].some(k => params.has(k)) ? 'bns' : 'mappers');
 let mode = param('mode', MODES.map(([k]) => k), 'all');
-let scope = param('scope', SCOPES.map(([k]) => k), 'all');
+// Null until one is picked: each board then opens on its own. A shared link that leaves hosts out is about guests.
+let scope = param('scope', SCOPES.map(([k]) => k), params.has('exclude') ? 'all' : null);
+const opensOn = b => BOARDS[b].opens || 'all', scopeOf = b => scope ?? opensOn(b);
 let withLoved = params.get('loved') !== '0';
 let query = '';
 
@@ -107,7 +110,7 @@ let leftOut = [];
 let notLeftOut = [];        // ids from the address whose figures could not be read
 let waiting = false;        // for the hosts in the address
 
-const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scope !== 'own';
+const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scopeOf(board) !== 'own';
 
 // Working out and sorting everybody is only worth redoing when a filter or the data changes.
 let version = 0, worked = { key: '' };
@@ -129,7 +132,7 @@ function sums(b) {
     const { id, figures, extra } = got.mappers;
     const total = new Array(id.length).fill(0), guest = new Array(id.length).fill(0);
     for (const [side, loved, name] of SUMS[b]) {
-        if (loved && !withLoved || side !== 'any' && scope !== 'all' && side !== scope) continue;
+        if (loved && !withLoved || side !== 'any' && scopeOf(b) !== 'all' && side !== scopeOf(b)) continue;
         const into = side === 'guest' ? guest : total;
         add(into, figures[name]);
         // Sets a profile counts under no mode.
@@ -192,13 +195,13 @@ const firstRows = Object.fromEntries(Object.entries(PAGE.top).map(([b, { total, 
     rows: rankAll(rows.map(r => ({ ...r, name: r.name ?? `${r.name1} ${r.name2}`, v: r.v ?? r.on[b][0] }))) }]));
 for (const { rows } of Object.values(firstRows)) keepTitles(rows.map(r => r.art));
 const factsThere = r => r.id2 ? facts(r) : otherBoards().filter(b => r.on[b]).map(b => fact(b, ...r.on[b]));
-const filtered = () => mode !== 'all' || scope !== 'all' || !withLoved || leftOut.length || query;
+const filtered = () => mode !== 'all' || scope !== null || !withLoved || leftOut.length || query;
 
 /* ---- page ---- */
 
 function syncURL() {
     const p = new URLSearchParams({ board }), on = BOARDS[board].on;
-    if (scope !== 'all' && on.includes('scope')) p.set('scope', scope);
+    if (scopeOf(board) !== opensOn(board) && on.includes('scope')) p.set('scope', scope);
     if (mode !== 'all' && on.includes('mode')) p.set('mode', mode);
     if (!withLoved && on.includes('loved')) p.set('loved', '0');
     // The ones that failed stay in the address, so that reloading tries them again.
@@ -215,7 +218,7 @@ function render(stay = false) {
     redraw('tabs', choices(Object.entries(BOARDS).map(([k, b]) => [k, b.tab]), board));
     for (const f of ['scope', 'mode', 'loved']) $(f).hidden = !cfg.on.includes(f);
     redraw('mode', choices(MODES, mode, modeIcon));
-    redraw('scope', choices(SCOPES, scope));
+    redraw('scope', choices(SCOPES, scopeOf(board)));
     redraw('loved', choices([['1', 'Loved maps']], withLoved ? '1' : '0'));
     renderLeaveOut();
     syncURL();

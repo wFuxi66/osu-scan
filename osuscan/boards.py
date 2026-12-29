@@ -13,7 +13,8 @@ FIRST_YEAR = 2007       # the year osu! ranked its first mapsets
 SHARDS = {'guests': 32, 'people': 128, 'ids': 32}
 # The figures of a mapper, each split by mode. `guest*` is their work on other people's sets.
 PLAYS = ('ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays')
-SETS = ('rankedSets', 'lovedSets', 'guestSets')
+HOSTED = ('rankedSets', 'lovedSets')
+SETS = HOSTED + ('guestSets',)
 FAVS = ('favs', 'lovedFavs')
 TOP = 100               # rows of each board a page can show before the whole board is there
 EXTRA = {'rankedSets': 'ranked', 'lovedSets': 'loved', 'guestSets': 'guest'}
@@ -171,7 +172,7 @@ class Tally:
                 extra.get(EXTRA.get(f), 0) for f in figures)
 
         values = {'mappers': {uid: total(uid, PLAYS) for uid in self.on_board},
-                  'sets': {uid: total(uid, SETS) for uid in self.on_board},
+                  'sets': {uid: total(uid, HOSTED) for uid in self.on_board},
                   'favs': {uid: total(uid, FAVS) for uid in self.on_board},
                   'subs': {uid: self.people.get(uid, {}).get('subs', 0) for uid in self.on_board},
                   'bns': {uid: sum(modes.values()) for uid, modes in self.nominated.items()}}
