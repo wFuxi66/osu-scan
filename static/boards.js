@@ -314,7 +314,7 @@ async function leaveOutLinked(ids) {
     notLeftOut = [];
     leftOut = ids.map(id => ({ id }));
     await Promise.all(leftOut.map(h => readGuests(h.id).then(guests => h.guests = guests, () => notLeftOut.push(h.id))));
-    leftOut = leftOut.filter(h => h.guests);
+    leftOut = leftOut.filter(h => !notLeftOut.includes(h.id));      // one added meanwhile is still being read
     dropStrangers();
     waiting = false;
     version++;

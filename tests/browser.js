@@ -109,3 +109,12 @@ test('a filter that is out of sight changes nothing', async () => {
         assert.strictEqual(page.$('info').innerHTML, again.$('info').innerHTML, board);
     }
 });
+
+test('a host added while a shared link is still being read is left out too', async () => {
+    const page = await open(`?exclude=${hosts[0]}`, { slow: /guests/ });
+    page.run(`leaveOut(${hosts[1]})`);
+    await page.arrive(new RegExp(`/${hosts[0]}$`));
+    await page.arrive();
+    assert.strictEqual(page.address, `?board=mappers&exclude=${hosts[0]}%2C${hosts[1]}`);
+    assert.deepStrictEqual(page.rows(), (await open(page.address)).rows());
+});
