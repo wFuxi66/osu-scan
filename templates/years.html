@@ -9,7 +9,7 @@
 {% set star = best|first if best else none %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
-{% block about %}Who ranked the most mapsets, made the most guest difficulties and nominated the most, for every year since 2007.{% endblock %}
+{% block about %}Who ranked the most mapsets, made the most guest difficulties, nominated the most and got the most plays, for every year since 2007.{% endblock %}
 
 {% block content %}
 {% call(part) scene() %}
@@ -31,7 +31,9 @@
         collab gets it, except the host of the set.</p>
     <p>A nomination counts in the year its set ranked, not on the day it was given. The first year, 2007, is incomplete:
         osu! rarely recorded nominators back then.</p>
-    <p>A set counts under one mode, and equal counts share a rank.</p>
+    <p>Most played adds up the plays the maps ranked that year have today, not the ones made during that year: osu! does
+        not give those. A difficulty counts in full for everyone who made it.</p>
+    <p>A set counts under one mode, plays under the mode of each difficulty. Equal counts share a rank.</p>
     <button class="btn" type="button" data-close>Close</button>
 </dialog>
 {% endblock %}

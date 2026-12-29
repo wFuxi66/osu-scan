@@ -42,6 +42,7 @@ const STATES = {
     'years': ['/years'],
     'years-end': ['/years', END],
     'year-2007': ['/years?year=2007'],
+    'year-plays': ['/years?year=2020&board=plays'],
     'result': ['/results_view/gd-4452992'],
     'result-end': ['/results_view/gd-4452992', END],
     'expired': ['/results_view/none-1'],

@@ -18,6 +18,7 @@ HOSTED = ('rankedSets', 'lovedSets')
 SETS = HOSTED + ('guestSets',)
 FAVS = ('favs', 'lovedFavs')
 TOP = 100               # rows of each board a page can show before the whole board is there
+YEARLY = ('ranked', 'gds', 'noms', 'plays')     # the boards of a year
 EXTRA = {'rankedSets': 'ranked', 'lovedSets': 'loved', 'guestSets': 'guest'}
 
 
@@ -69,8 +70,7 @@ class Tally:
 
     def year(self, bset):
         return self.years.setdefault(int(bset['ranked'][:4]), {
-            'sets': 0, 'ranked': defaultdict(Counter), 'gds': defaultdict(Counter), 'noms': defaultdict(Counter),
-            'art': {'ranked': {}, 'gds': {}, 'noms': {}}})
+            'sets': 0, **{board: defaultdict(Counter) for board in YEARLY}, 'art': {board: {} for board in YEARLY}})
 
     def add_mapset(self, sid, bset):
         host, loved, public = bset['host'], bset['status'] == 'loved', bset['status'] in BOARDS
@@ -105,6 +105,10 @@ class Tally:
             for uid in m.makers:        # a collab counts in full for everyone on it
                 own, loved_map = uid == host, m.status == 'loved'
                 self.mappers[uid][PLAYS[2 * (not own) + loved_map], m.mode] += m.plays
+                if year:
+                    year['plays'][uid][m.mode] += m.plays
+                    if cover:
+                        year['art']['plays'][uid] = max(year['art']['plays'].get(uid, ()), cover)
                 if not own:
                     cell = self.guest(host, uid, m.mode)
                     cell[0] += m.plays
@@ -245,13 +249,13 @@ class Tally:
         year = self.years.get(number)
 
         def board(key):
-            """[id, name, sets per mode, cover], highest first."""
+            """[id, name, figure per mode, cover], highest first."""
             rows = [[uid, self.name(uid), [modes[m] for m in MODES], self.art_of(year['art'][key].get(uid))]
                     for uid, modes in year[key].items()]
             return sorted(rows, key=lambda r: (-sum(r[2]), r[1].lower(), r[0]))
 
         return {'sets': year['sets'] if year else 0,
-                **{key: board(key) if year else [] for key in ('ranked', 'gds', 'noms')}}
+                **{key: board(key) if year else [] for key in YEARLY}}
 
     def home_file(self, year_file, year, top):
         """The few names the home page shows, so that it need not read whole boards."""
@@ -263,7 +267,7 @@ class Tally:
             for best in top[board]['rows'][:1]:
                 all_time.append({'board': board, 'v': best['on'][board][0] if 'on' in best else best['v'],
                                  **{k: v for k, v in best.items() if k not in ('on', 'mode')}})
-        return {'year': year, 'boards': {k: best_of(year_file[k]) for k in ('ranked', 'gds', 'noms')},
+        return {'year': year, 'boards': {k: best_of(year_file[k]) for k in YEARLY},
                 'all_time': all_time}
 
     def guest_files(self):

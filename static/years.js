@@ -1,5 +1,6 @@
-// The year rankings. A year's file holds [id, name, [sets per mode], art] for each board.
-const BOARDS = { ranked: ['Mapsets ranked', 'mapsets'], gds: ['Guest difficulties', 'guest sets'], noms: ['Nominations', 'nominations'] };
+// The year rankings. A year's file holds [id, name, [figure per mode], art] for each board.
+const BOARDS = { ranked: ['Mapsets ranked', 'mapsets'], gds: ['Guest difficulties', 'guest sets'], noms: ['Nominations', 'nominations'],
+    plays: ['Most played', 'plays to date'] };
 const params = new URLSearchParams(location.search);
 const linkedYear = Number(params.get('year'));
 let year = PAGE.files[linkedYear] ? linkedYear : PAGE.featured;
@@ -9,7 +10,8 @@ let query = '';
 const loaded = {};              // year -> its data, 'loading' or 'failed'
 
 const inMode = byMode => mode === 'all' ? byMode.reduce((a, b) => a + b, 0) : byMode[MODE_KEYS.indexOf(mode)];
-const rowsOf = (data, b) => data[b].map(([id, name, byMode, art]) => ({ id, name, art, v: inMode(byMode) })).filter(r => r.v);
+// A file from before the plays has none until the next update.
+const rowsOf = (data, b) => (data[b] || []).map(([id, name, byMode, art]) => ({ id, name, art, v: inMode(byMode) })).filter(r => r.v);
 
 const summary = d => `${num(d.sets)} mapsets ranked by ${num(d.ranked.length)} mappers`
     + (isOver(year) || !PAGE.updated ? '.' : ` so far, as of ${day(PAGE.updated)}.`);
@@ -33,7 +35,7 @@ function render() {
         unit, total: rows.length, where: ` in ${year}`,
         facts: r => others.flatMap(([label, there]) => {
             const row = there.find(x => x.id === r.id);
-            return row ? [[label, num(row.v), ordinal(placeAmong(there.map(x => x.v), row.v))]] : [];
+            return row ? [[label, row.v > 99999 ? compact.format(row.v) : num(row.v), ordinal(placeAmong(there.map(x => x.v), row.v))]] : [];
         }),
         empty: query ? nobody(query, mode) : [isOver(year) ? 'Nobody on this board.' : `Nobody yet in ${year}.`],
     });

@@ -1,8 +1,8 @@
 # To do
 
-Ideas from people who use the site, best first. Nothing here is started.
+Ideas from people who use the site, best first. Only the ticked ones are done.
 
-- [ ] **Most played, by year.** A fourth board on the Years page: the plays of the sets ranked that year.
+- [x] **Most played, by year.** A fourth board on the Years page: the plays of the sets ranked that year.
   Fairest to newer mappers. The plays are already in the state, no extra request to osu!.
   It shows the plays those maps have today, not the plays made during that year: osu! does not give those.
 - [ ] **Plays per mapset.** A choice on "Most played": total or average, from 5 ranked sets.

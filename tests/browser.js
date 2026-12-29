@@ -189,6 +189,18 @@ test('a year that is over does not wait for anybody', async () => {
     assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
 });
 
+test('the most played of a year, also from a file that does not have them yet', async () => {
+    const page = await open('?year=2010&board=plays', { years: yearsPage });
+    const plays = page.run('loaded[2010].plays.map(([, , byMode]) => byMode.reduce((a, b) => a + b))').filter(Boolean);
+    assert.ok(plays.length > 1);
+    assert.deepStrictEqual([...page.run('Stage.rows.map(r => r.v)')], [...plays].sort((a, b) => b - a));
+    page.run('delete loaded[2010].plays');
+    await page.click('tabs', 'ranked');
+    assert.ok(page.run('Stage.rows.length'));
+    await page.click('tabs', 'plays');
+    assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
+});
+
 test('whoever is chosen stays in view when a tablet is turned', async () => {
     const page = await open(), list = page.$('carousel');
     page.run('Stage.pick(30)');
