@@ -34,7 +34,12 @@
                     <small>Enter a nominator instead: the mappers they sign off on most.</small></span></label>
         </fieldset>
     </form>
-    <p class="credit" id="credit"></p>
+    <div class="credit">
+        <button type="button" id="hold" aria-label="Pause the pictures" title="Pause the pictures" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /><path class="play" d="M8 5l11 7-11 7z" /></svg>
+        </button>
+        <span id="credit"></span>
+    </div>
 </div>
 <section class="lineup" id="year" hidden>
     <h2></h2>

@@ -162,6 +162,36 @@ async function checkMainPage({ send, run }) {
     return wrong;
 }
 
+// The picture of the main page changes on its own, but never while somebody types or has paused it.
+async function checkPictures({ send, run }) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: SITE });
+    await sleep(3000);
+    const after = async action => {
+        await run(`{ ${action}; turn() }`);
+        await sleep(4000);
+        return run(`({ credit: $('credit').textContent, layers: $('poster').children.length + $('backdrop').children.length })`);
+    };
+    const first = await run(`$('credit').textContent`), next = await after('');
+    const typing = await after(`$('who').focus()`), typed = await after(`$('who').value = 'a'; $('who').blur()`);
+    const paused = await after(`$('who').value = ''; $('hold').click()`), playing = await after(`$('hold').click()`);
+    // One cover a visit: none comes back before all the others were shown.
+    const visits = new Set(), covers = await run(`localStorage.removeItem('home-art'); queue.length`);
+    for (let i = 0; i < covers; i++) {
+        await run('window.before = true');
+        await send('Page.navigate', { url: SITE });
+        for (let wait = 0; wait < 100 && !await run(`!window.before && document.readyState !== 'loading' && queue.length > 0`); wait++) await sleep(50);
+        visits.add(await run(`queue.at(-1)[0].art[0]`));
+    }
+    return [[next.credit !== first, 'the main picture does not change'],
+        [next.layers === 2, 'the main picture before stays behind the new one'],
+        [typing.credit === next.credit && typed.credit === next.credit, 'the main picture changes while somebody types'],
+        [paused.credit === next.credit, 'the main picture changes while it is paused'],
+        [playing.credit !== next.credit, 'the main picture stays still after a pause'],
+        [visits.size === covers, `${covers} visits showed only ${visits.size} different main pictures`],
+    ].filter(([fine]) => !fine).map(([, what]) => what);
+}
+
 async function main() {
     if (PICTURES) fs.mkdirSync(PICTURES, { recursive: true });
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'layout-'));
@@ -176,7 +206,7 @@ async function main() {
             const tab = await openTab();
             for (let job; job = jobs.shift();) found.push(...await check(tab, ...job));
         }));
-        found.push(...(await Promise.all([checkFollowing, checkMainPage].map(async check => check(await openTab())))).flat());
+        found.push(...(await Promise.all([checkFollowing, checkMainPage, checkPictures].map(async check => check(await openTab())))).flat());
         console.log(found.sort().join('\n') || `Nothing wrong on ${total} screens.`);
         return found.length ? 1 : 0;
     } finally {

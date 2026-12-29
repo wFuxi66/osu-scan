@@ -53,8 +53,15 @@ document.addEventListener('error', ({ target: img }) => {
     delete img.dataset.instead;
 }, true);
 
+// Fades a picture in over the one before it, which then goes.
+function layOver(box, layer) {
+    layer.classList.add('over');
+    layer.onanimationend = () => { while (layer.previousSibling) layer.previousSibling.remove(); };
+    box.append(layer);
+}
+
 // The background is blurred once, small, and stretched. A CSS blur is worked out again and again while a phone scrolls.
-function paintBackdrop(r) {
+function paintBackdrop(r, over) {
     const canvas = document.createElement('canvas'), at = canvas.getContext('2d'), img = new Image();
     canvas.width = 96;
     canvas.height = Math.round(96 * innerHeight / innerWidth);
@@ -65,7 +72,7 @@ function paintBackdrop(r) {
         const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
         at.filter = `blur(${16 * width / innerWidth}px) saturate(1.25)`;
         at.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
-        $('backdrop').replaceChildren(canvas);
+        if (over) layOver($('backdrop'), canvas); else $('backdrop').replaceChildren(canvas);
     };
     const avatar = `https://a.ppy.sh/${r.id}`;
     img.onerror = () => { img.onerror = null; img.src = avatar; };
@@ -74,11 +81,13 @@ function paintBackdrop(r) {
 
 const keyOf = r => r && `${r.art?.[0]}:${r.art ? '' : r.id}`;
 let painted = null;
-function paintScene(r) {
+// `loaded` is the full picture when it is already here: it fades in over the one on screen.
+function paintScene(r, loaded) {
     const key = keyOf(r);
     if (key === painted) return;        // the same picture again would only blink
     painted = key;
-    if (r) paintBackdrop(r); else $('backdrop').innerHTML = '';
+    if (r) paintBackdrop(r, loaded); else $('backdrop').innerHTML = '';
+    if (loaded) return layOver($('poster'), loaded);
     $('poster').innerHTML = r ? artImg(r, 'card', 'class="preview"') + sharpImg(r, 'fetchpriority="high"') : '';
 }
 

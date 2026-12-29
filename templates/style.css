@@ -217,6 +217,10 @@ button {
     background: linear-gradient(rgba(21, 19, 46, .82), rgba(21, 19, 46, .5) 240px);
 }
 
+.scene .over {
+    animation: fade 1.5s;
+}
+
 .poster {
     position: absolute;
     z-index: 0;
@@ -1020,6 +1024,9 @@ button {
 }
 
 .credit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     position: absolute;
     z-index: 1;
     left: var(--edge);
@@ -1031,6 +1038,33 @@ button {
 
 .credit b {
     color: #fff;
+}
+
+.credit button {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin-left: -10px;
+    padding: 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.credit button[hidden],
+.credit button.held .pause,
+.credit button:not(.held) .play {
+    display: none;
+}
+
+.credit button:hover {
+    color: #fff;
+}
+
+.credit svg {
+    display: block;
+    fill: currentColor;
 }
 
 .lineup {

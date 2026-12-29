@@ -74,8 +74,9 @@ const ALL_TIME = { mappers: ['Most played', 'plays'], sets: ['Most ranked sets',
     subs: ['Most subscribed', 'subscribers'], bns: ['Top nominators', 'nominations'], duos: ['Nominator duos', 'sets together'] };
 
 // Reading or writing it throws where the browser blocks storage.
-const lastArt = { get() { try { return localStorage.getItem('home-art'); } catch { return null; } },
-    set(id) { try { localStorage.setItem('home-art', id); } catch { } } };
+// The covers this visitor has seen, the latest last.
+const seenArt = { get() { try { return (localStorage.getItem('home-art') || '').split(','); } catch { return []; } },
+    add(id) { try { localStorage.setItem('home-art', [...this.get().filter(x => x !== String(id)), id].slice(-50)); } catch { } } };
 
 function winners(d) {
     const boards = YEAR.filter(([k]) => d.boards[k].length);
@@ -85,14 +86,58 @@ function winners(d) {
     fill('all-time', d.all_time.map(r => slice(`/leaderboard?board=${r.board}`, ALL_TIME[r.board][0], r,
         `${compact.format(r.v)} ${ALL_TIME[r.board][1]}`)));
 
-    // A different cover each visit, from the top five of each board of the year.
-    const pool = boards.flatMap(([k, , , role]) => d.boards[k].filter(r => r.art).map(r => [r, role]));
-    const last = lastArt.get();
-    const fresh = pool.filter(([r]) => String(r.art[0]) !== last), from = fresh.length ? fresh : pool;
-    if (!from.length) return;
-    const [star, role] = from[Math.floor(Math.random() * from.length)];
-    lastArt.set(star.art[0]);
-    paintScene(star);
+    // Covers not seen yet come first, in any order, then those seen longest ago. They are the top five of each board of the year.
+    const pool = boards.flatMap(([k, , , role]) => d.boards[k].filter(r => r.art).map(r => [r, role]))
+        // Someone can lead two boards with the same map.
+        .filter(([r], i, all) => all.findIndex(([other]) => other.art[0] === r.art[0]) === i);
+    if (!pool.length) return;
+    const seen = seenArt.get();
+    queue = pool.map(p => [seen.indexOf(String(p[0].art[0])) + Math.random(), p]).sort(([a], [b]) => a - b).map(([, p]) => p);
+    showNext();
+    if (queue.length < 2 || navigator.connection?.saveData || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    $('hold').hidden = false;
+    setInterval(turn, CHANGE_EVERY);
+}
+
+/* ---- the picture changes while nobody is doing anything ---- */
+
+const CHANGE_EVERY = 12000;     // ms
+const narrow = matchMedia('(max-width: 1199px)');       // phones: it is their mobile data
+let queue = [], paused = false, fetching = false;       // the queue holds [row, role], the next picture first
+
+const busy = () => paused || running || document.hidden || narrow.matches || scrollY > innerHeight / 2
+    || document.activeElement === $('who') || $('who').value;
+
+function showNext(loaded) {
+    const next = queue.shift(), [star, role] = next;
+    queue.push(next);
+    seenArt.add(star.art[0]);
+    paintScene(star, loaded);
     $('credit').innerHTML = `Art from <b>${esc(star.art[1])}</b>, ${role} <b>${rowName(star)}</b>`;
 }
+
+async function turn() {
+    if (fetching || queue.length < 2 || busy()) return;
+    fetching = true;
+    const img = new Image();
+    img.alt = '';
+    img.src = cover(queue[0][0], 'fullsize');
+    try {
+        await img.decode();
+        if (!busy()) showNext(img);     // else it is the first one tried next time
+    } catch {
+        queue.shift();      // no such picture
+    } finally {
+        fetching = false;
+    }
+}
+
+$('hold').addEventListener('click', () => {
+    paused = !paused;
+    $('hold').classList.toggle('held', paused);
+    $('hold').title = paused ? 'Play the pictures' : 'Pause the pictures';
+    $('hold').setAttribute('aria-label', $('hold').title);
+    turn();
+});
+
 if (PAGE.home) winners(PAGE.home);
