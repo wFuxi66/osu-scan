@@ -39,12 +39,17 @@ const BOARDS = {
             'Accounts osu! hides have no profile, so theirs are counted from the set pages that name them and can run a little short.'],
     },
     duos: {
-        tab: 'Nominator duos', unit: 'sets together', on: ['mode'], files: ['nominators', 'duos'], map: 'Latest nomination together',
+        tab: 'Nominator duos', unit: 'sets together', on: ['mode', 'group'], files: ['nominators', 'duos'], map: 'Latest nomination together',
         desc: 'The pairs who keep nominating the same mapsets.',
-        notes: ['A set counts once for each pair of people who nominated it in the same mode.'],
+        notes: ['A set counts once for each pair of people who nominated it in the same mode.',
+            '“All sets” also counts the ones a third person nominated with them. “Only two” leaves those out.',
+            '“Trios” counts a set once for each three people who nominated it in the same mode.'],
     },
 };
 const UNITS = { mappers: 'plays', sets: 'mapsets', favs: 'favourites', subs: 'subscribers', bns: 'nominations' };
+// Who a row of the duos is: [key, label, title, description], the last two only when they differ from the board's.
+const GROUPS = [['all', 'All sets'], ['two', 'Only two', 'Nominator duos', 'The pairs who keep nominating the same mapsets, with nobody else.'],
+    ['trios', 'Trios', 'Nominator trios', 'The threes who nominated the same mapsets.']];
 const SCOPES = [['all', 'Both'], ['own', 'Host'], ['guest', 'Guest']];
 // What a board adds up: [on whose sets, only with loved maps on, the published figure].
 const SUMS = {
@@ -63,6 +68,7 @@ let mode = param('mode', MODES.map(([k]) => k), 'all');
 // Null until one is picked: each board then opens on its own. A shared link that leaves hosts out is about guests.
 let scope = param('scope', SCOPES.map(([k]) => k), params.has('exclude') ? 'all' : null);
 const opensOn = b => BOARDS[b].opens || 'all', scopeOf = b => scope ?? opensOn(b);
+let group = param('group', GROUPS.map(([k]) => k), 'all');
 let withLoved = params.get('loved') !== '0';
 let query = '';
 
@@ -116,7 +122,7 @@ const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scopeOf(board
 // Working out and sorting everybody is only worth redoing when a filter or the data changes.
 let version = 0, worked = { key: '' };
 function current() {
-    const key = [mode, scope, withLoved, canLeaveOut(), version].join();
+    const key = [mode, scope, group, withLoved, canLeaveOut(), version].join();
     if (worked.key !== key) worked = { key, values: {}, rows: {} };
     return worked;
 }
@@ -169,13 +175,16 @@ function people(b) {
 }
 
 function duos() {
-    const [first, second, modes, counts, ids, newest] = got.duos, rows = [];
+    const [first, second, modes, counts, ids, newest, alone = [], newestAlone = {}, trios = [[], [], [], [], [], []]] = got.duos, rows = [];
+    const [people, playedIn, sets, art] = group === 'trios' ? [trios.slice(0, 3), ...trios.slice(3)]
+        : [[first, second], modes, group === 'two' ? alone : counts, newest];
     // The two files can be one update apart, and then lack a name.
     const names = ids.map(id => got.nominators.name[places.nominators.get(id)] ?? `Unknown_${id}`);
-    counts.forEach((v, i) => {
-        const m = MODE_KEYS[modes[i]], a = first[i], b = second[i];
-        if (mode === 'all' || m === mode) rows.push({ id: ids[a], id2: ids[b], name1: names[a], name2: names[b],
-            name: `${names[a]} ${names[b]}`, mode: m, v, art: newest?.[i] ? [newest[i]] : null });
+    sets.forEach((v, i) => {
+        const m = MODE_KEYS[playedIn[i]], [a, b, c] = people.map(column => column[i]);
+        const cover = group === 'two' && newestAlone[i] || art?.[i];
+        if (v && (mode === 'all' || m === mode)) rows.push({ id: ids[a], id2: ids[b], id3: ids[c], name1: names[a], name2: names[b], name3: names[c],
+            name: [a, b, c].filter(at => at !== undefined).map(at => names[at]).join(' '), mode: m, v, art: cover ? [cover] : null });
     });
     return rows;
 }
@@ -199,7 +208,7 @@ const firstRows = Object.fromEntries(Object.entries(PAGE.top).map(([b, { total, 
     rows: rankAll(rows.map(r => ({ ...r, name: r.name ?? `${r.name1} ${r.name2}`, v: r.v ?? r.on[b][0] }))) }]));
 for (const { rows } of Object.values(firstRows)) keepTitles(rows.map(r => r.art));
 const factsThere = r => r.id2 ? facts(r) : otherBoards().filter(b => r.on[b]).map(b => fact(b, ...r.on[b]));
-const filtered = () => mode !== 'all' || scope !== null || !withLoved || leftOut.length || query;
+const filtered = () => mode !== 'all' || group !== 'all' || scope !== null || !withLoved || leftOut.length || query;
 
 /* ---- page ---- */
 
@@ -208,6 +217,7 @@ function syncURL() {
     if (scopeOf(board) !== opensOn(board) && on.includes('scope')) p.set('scope', scope);
     if (mode !== 'all' && on.includes('mode')) p.set('mode', mode);
     if (!withLoved && on.includes('loved')) p.set('loved', '0');
+    if (group !== 'all' && on.includes('group')) p.set('group', group);
     // The ones that failed stay in the address, so that reloading tries them again.
     const hosts = [...leftOut.map(h => h.id), ...notLeftOut];
     if (hosts.length && on.includes('leaveOut')) p.set('exclude', hosts.join(','));
@@ -216,13 +226,14 @@ function syncURL() {
 
 // `stay`: more data came in, the visitor did nothing, so nothing may move.
 function render(stay = false) {
-    const cfg = BOARDS[board];
-    $('title').textContent = cfg.tab;
-    $('desc').textContent = cfg.desc;
+    const cfg = BOARDS[board], [, , title, desc] = cfg.on.includes('group') ? GROUPS.find(([k]) => k === group) : [];
+    $('title').textContent = title || cfg.tab;
+    $('desc').textContent = desc || cfg.desc;
     redraw('tabs', choices(Object.entries(BOARDS).map(([k, b]) => [k, b.tab]), board));
-    for (const f of ['scope', 'mode', 'loved']) $(f).hidden = !cfg.on.includes(f);
+    for (const f of ['scope', 'mode', 'loved', 'group']) $(f).hidden = !cfg.on.includes(f);
     redraw('mode', choices(MODES, mode, modeIcon));
     redraw('scope', choices(SCOPES, scopeOf(board)));
+    redraw('group', choices(GROUPS, group));
     redraw('loved', choices([['1', 'Loved maps']], withLoved ? '1' : '0'));
     renderLeaveOut();
     syncURL();
@@ -243,6 +254,7 @@ function render(stay = false) {
 onPick('tabs', k => { board = k; load(); });
 onPick('mode', k => { mode = k; load(); });
 onPick('scope', k => { scope = k; load(); });
+onPick('group', k => { group = k; load(); });
 onPick('loved', () => { withLoved = !withLoved; load(); });
 $('q').oninput = e => { query = e.target.value.trim().toLowerCase(); render(); };
 $('open-notes').onclick = () => {

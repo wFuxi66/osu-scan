@@ -16,15 +16,17 @@ const nameLink = (id, name) => isGone(id, name)
     ? `<span class="gone">${plainName(id, name)}</span>`
     : `<a href="https://osu.ppy.sh/users/${id}" target="_blank" rel="noopener">${plainName(id, name)}</a>`;
 
-// A row is one person { id, name }, or a pair { id, name1, id2, name2 }. `art` is their
+// A row is one person { id, name }, or two or three { id, name1, id2, name2, id3, name3 }. `art` is their
 // most played set as [set id, title, artist], when they have one.
-const naming = (r, one) => r.id2 ? `${one(r.id, r.name1)} × ${one(r.id2, r.name2)}` : one(r.id, r.name);
+const members = (r, one) => !r.id2 ? [one(r.id, r.name)] : [one(r.id, r.name1), one(r.id2, r.name2), ...(r.id3 ? [one(r.id3, r.name3)] : [])];
+// The line break only shows where the style asks for it (.three): elsewhere it is a space.
+const naming = (r, one) => members(r, one).join(' ×\n');
 const rowName = r => naming(r, plainName);
 const rowLinks = r => naming(r, nameLink);
 // The initial sits underneath, so a missing avatar degrades to a letter, not an empty tile.
 const face = (id, name) => `<span class="face" aria-hidden="true">${isGone(id, name) || isUnread(id, name) ? '?' : esc((name || '?').trim().charAt(0).toUpperCase())}`
     + `<img src="https://a.ppy.sh/${id}" alt="" loading="lazy" decoding="async"></span>`;
-const faces = r => r.id2 ? `<span class="duo-face">${face(r.id, r.name1)}${face(r.id2, r.name2)}</span>` : face(r.id, r.name);
+const faces = r => r.id2 ? `<span class="duo-face">${members(r, face).join('')}</span>` : face(r.id, r.name);
 
 const cover = (r, size) => `https://assets.ppy.sh/beatmaps/${r.art[0]}/covers/${size}.jpg`;
 // Map art where there is some, the person's own avatar out of focus where there is not.

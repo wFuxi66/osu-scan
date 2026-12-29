@@ -1414,6 +1414,11 @@ footer .support span {
         height: 58px;
     }
 
+    /* Three names on one line would be too small to tap. */
+    .mega.three {
+        white-space: pre-line;
+    }
+
     .stats-row {
         gap: 12px 22px;
     }

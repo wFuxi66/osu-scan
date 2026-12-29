@@ -83,7 +83,7 @@ const Stage = {
 
     // opt: { unit, total, map (what the picture is), where, facts(row) -> [[label, value, note]], empty: [text, button], stay }
     show(rows, opt) {
-        const same = (a, b) => a.id === b.id && a.id2 === b.id2 && a.mode === b.mode;
+        const same = (a, b) => a.id === b.id && a.id2 === b.id2 && a.id3 === b.id3 && a.mode === b.mode;
         const alike = (a, b) => b && same(a, b) && a.v === b.v && a.rank === b.rank && a.art?.[0] === b.art?.[0];
         const wanted = opt.stay ? this.picked : this.followed;
         const before = this.rows, known = wanted && rows.find(r => same(r, wanted));
@@ -185,7 +185,7 @@ const Stage = {
         const info = `<div class="who-row">${faces(r)}<div class="place">${ordinal(r.rank)}<small>of ${num(o.total)}${o.where || ''}</small></div>`
             // A phone shows the picture above the list, so there has to be a way back down.
             + (this.rows.indexOf(r) > 2 ? '<button class="to-row" type="button" data-act="to-row"><span>↓ Show in list</span></button>' : '') + '</div>'
-            + `<div class="mega">${rowLinks(r)}</div>`
+            + `<div class="mega${r.id3 ? ' three' : ''}">${rowLinks(r)}</div>`
             + `<div class="stats-row"><div class="main${num(r.v).length > 6 ? ' long' : ''}"><b>${num(r.v)}</b><span>${o.unit}</span></div>${facts}</div>`
             + mapLine(r, o.map);
         if (info !== this.info) {       // the same words again would be read out again
@@ -207,7 +207,7 @@ const Stage = {
         if (!m) return;
         m.style.fontSize = '100px';
         const room = phone() ? innerWidth - 40 : innerWidth * .485;
-        m.style.fontSize = `${Math.min(phone() ? 76 : innerHeight * .19, 100 * room / m.offsetWidth)}px`;
+        m.style.fontSize = `${Math.min(phone() ? m.classList.contains('three') ? 48 : 76 : innerHeight * .19, 100 * room / m.offsetWidth)}px`;
     },
     pick(i, focus) {
         if (!this.rows[i]) return;

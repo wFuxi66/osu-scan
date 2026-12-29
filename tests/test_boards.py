@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 
 import truth
 from helpers import Site, reveal, small
-from osuscan import boards
+from osuscan import boards, state
+from osuscan.rules import Map
 
 FIGURES = {'mappers': ('mappers', ['ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays']),
            'favs': ('mappers', ['favs', 'lovedFavs']), 'sets': ('profiles', ['rankedSets', 'lovedSets'])}
@@ -88,11 +89,33 @@ class TopTests(unittest.TestCase):
             other = mappers['favCover'].get(place[row['id']])
             self.assertEqual(row['art'] and row['art'][0], other or mappers['cover'][place[row['id']]] or None)
             self.assertTrue(not other or other in named)
-        first, second, modes, _, ids, newest = duos
+        first, second, modes, _, ids, newest, *_ = duos
         art = {(ids[a], ids[b], boards.MODES[m]): sid for a, b, m, sid in zip(first, second, modes, newest)}
         for row in top['duos']['rows']:
             self.assertEqual(row['art'][0] if row['art'] else 0, art[row['id'], row['id2'], row['mode']])
         self.assertLessEqual(set(newest) - {0}, named)
+
+    def test_duos_with_and_without_others_and_trios(self):
+        def mapset(day, *noms, mode='osu'):
+            return {'title': 't', 'artist': 'a', 'creator': 'h', 'host': 9, 'status': 'ranked', 'ranked': f'2020-01-0{day}T00:00:00Z',
+                    'updated': '', 'nsfw': False, 'favs': 0, 'plays': 1, 'noms': {uid: mode for uid in noms}, 'noms_sure': True,
+                    'maps': [Map(day, mode, 'ranked', 1, 9, '', [9])]}
+        kept = state.new()
+        kept['updated'] = 1_800_000_000
+        kept['people'] = {uid: state.person(f'n{uid}') for uid in (1, 2, 3, 4, 9)}
+        kept['sets'] = {1: mapset(1, 1, 2), 2: mapset(2, 1, 2, 3), 3: mapset(3, 1, 2, 3, 4), 4: mapset(4, 1, 3, mode='taiko')}
+        files, _ = boards.build(kept)
+        first, second, modes, counts, ids, newest, alone, other, trios = files['duos']
+        name = lambda *places: tuple(sorted(ids[p] for p in places))
+        rows = {(name(a, b), boards.MODES[m]): (n, sid, only, other.get(i, sid if only else 0)) for i, (a, b, m, n, sid, only)
+                in enumerate(zip(first, second, modes, counts, newest, alone))}
+        self.assertEqual(rows[(1, 2), 'osu'], (3, 3, 1, 1), 'three sets, one of them with nobody else')
+        self.assertEqual(rows[(1, 3), 'osu'], (2, 3, 0, 0), 'never only the two of them')
+        self.assertEqual(rows[(1, 3), 'taiko'], (1, 4, 1, 4))
+        three = {(name(a, b, c), boards.MODES[m]): (n, sid) for a, b, c, m, n, sid in zip(*trios)}
+        self.assertEqual(three, {((1, 2, 3), 'osu'): (2, 3), ((1, 2, 4), 'osu'): (1, 3),
+                                 ((1, 3, 4), 'osu'): (1, 3), ((2, 3, 4), 'osu'): (1, 3)})
+        self.assertLessEqual({*newest, *other.values(), *trios[5]} - {0}, {sid for sid, *_ in files['titles']})
 
     def test_january_opens_on_the_year_that_just_ended(self):
         for date, year in (((2026, 12, 31), 2026), ((2027, 1, 31), 2026), ((2027, 2, 1), 2027)):

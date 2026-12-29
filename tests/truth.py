@@ -185,8 +185,8 @@ def figures_of_files(files):
            'guests': {(host, g, mode): (cell[0], cell[2]) for name, shard in files.items() if name.startswith('guests/')
                       for host, gs in shard.items() for g, modes in gs.items() for mode, cell in modes.items() if cell[0]},
            'duos': Counter()}
-    *duos, ids, _ = files['duos']
-    for a, b, _, count in zip(*duos):
+    first, second, _, counts, ids, *_ = files['duos']
+    for a, b, count in zip(first, second, counts):
         out['duos'][ids[a], ids[b]] += count
     for name, year in files.items():
         if name.startswith('year/') and year['sets']:

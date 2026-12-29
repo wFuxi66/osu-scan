@@ -4,6 +4,7 @@ Lists are stored column by column: the same figures take a third of the space.
 """
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from itertools import combinations
 from zlib import crc32
 
 from .rules import BOARDS, COUNTED, MODES, NOMINATED, RANKED, credits, nomination_modes
@@ -44,8 +45,8 @@ class Tally:
         self.nominated = defaultdict(Counter)   # {person: {mode: n}}
         self.fav_art = {}                       # {host: (favourites, set id)}
         self.nominated_art = {}                 # {person: (still qualified, date, set id)}, their newest
-        self.duos = Counter()                   # {(person, person, mode): sets}
-        self.duo_art = {}                       # the same as nominated_art, for the sets they share
+        # Who nominated together: {(person, person, mode): [sets, their newest as in nominated_art]}.
+        self.duos, self.only_two, self.trios = {}, {}, {}
         self.years = {}
         self.sets = state['sets']
         for sid, bset in self.sets.items():
@@ -127,14 +128,17 @@ class Tally:
                 year['noms'][uid][mode] += 1
                 if cover:
                     year['art']['noms'][uid] = max(year['art']['noms'].get(uid, ()), cover)
-        pairs = list(modes.items())
-        for i, (first, theirs) in enumerate(pairs):
-            for second, others in pairs[i + 1:]:
-                if shared := next((m for m in theirs if m in others), None):
-                    duo = first, second, shared
-                    self.duos[duo] += 1
+        for size, groups in (2, self.duos), (3, self.trios):
+            for group in combinations(modes, size):
+                shared = next((m for m in modes[group[0]] if all(m in modes[uid] for uid in group)), None)
+                if not shared:
+                    continue
+                alone = size == 2 and sum(shared in theirs for theirs in modes.values()) == 2
+                for counted in (groups, self.only_two) if alone else (groups,):
+                    known = counted.setdefault((*group, shared), [0, ()])
+                    known[0] += 1
                     if cover:
-                        self.duo_art[duo] = max(self.duo_art.get(duo, ()), latest)
+                        known[1] = max(known[1], latest)
 
     # ---- The files ----
 
@@ -173,17 +177,28 @@ class Tally:
 
     def titles_file(self):
         """The names of the sets only the favourites and the duos show; `art` has the others."""
-        shown = {self.other_favourite(uid) for uid in self.fav_art} | {best[-1] for best in self.duo_art.values()}
+        shown = {self.other_favourite(uid) for uid in self.fav_art} | {
+            best[-1] for groups in (self.duos, self.only_two, self.trios) for _, best in groups.values() if best}
         return [self.title(sid) for sid in sorted(shown - {0})]
 
     def duos_file(self):
-        """[places in the ids, places again, places in MODES, how many sets, the ids, newest shared set]."""
+        """[places in the ids, places again, places in MODES, how many sets, the ids, newest shared set,
+        how many sets nobody else nominated, {row: the newest of those when it is another one}, trios].
+        The trios are [places, places, places, places in MODES, how many sets, newest]."""
         ids = self.nominators()
         at = {uid: i for i, uid in enumerate(ids)}
-        duos = sorted(self.duos.items(), key=lambda d: (-d[1], d[0]))
-        return [[at[a] for (a, _, _), _ in duos], [at[b] for (_, b, _), _ in duos],
-                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos], ids,
-                [self.duo_art.get(duo, (0,))[-1] for duo, _ in duos]]
+
+        def columns(groups):
+            rows = sorted(groups.items(), key=lambda g: (-g[1][0], g[0]))
+            *people, modes = zip(*(key for key, _ in rows)) if rows else [()] * 4
+            return ([[at[uid] for uid in column] for column in people], [MODES.index(m) for m in modes],
+                    [n for _, (n, _) in rows], [best[-1] if best else 0 for _, (_, best) in rows], [key for key, _ in rows])
+
+        (first, second, *_), modes, counts, newest, duos = columns(self.duos)
+        alone = [self.only_two.get(duo, (0, ())) for duo in duos]
+        people, *trios, _ = columns(self.trios)
+        return [first, second, modes, counts, ids, newest, [n for n, _ in alone],
+                {i: best[-1] for i, (_, best) in enumerate(alone) if best and best[-1] != newest[i]}, [*people, *trios]]
 
     def everyone(self):
         """{board: [(figure, person)]} with no filter on, highest first, in the order the page uses."""
@@ -213,10 +228,10 @@ class Tally:
         boards = {board: {'total': len(rows), 'rows': [
             {'id': uid, 'name': self.name(uid), 'art': self.cover_on(board, uid), 'on': places[uid]}
             for _, uid in rows[:TOP]]} for board, rows in everyone.items()}
-        duos = sorted(self.duos.items(), key=lambda d: (-d[1], f'{self.name(d[0][0])} {self.name(d[0][1])}'.lower(), d[0]))
+        duos = sorted(self.duos.items(), key=lambda d: (-d[1][0], f'{self.name(d[0][0])} {self.name(d[0][1])}'.lower(), d[0]))
         boards['duos'] = {'total': len(duos), 'rows': [
             {'id': a, 'name1': self.name(a), 'id2': b, 'name2': self.name(b), 'mode': mode, 'v': n,
-             'art': self.art_of(self.duo_art.get((a, b, mode)))} for (a, b, mode), n in duos[:TOP]]}
+             'art': self.art_of(newest)} for (a, b, mode), (n, newest) in duos[:TOP]]}
         return boards
 
     def cover_on(self, board, uid):
