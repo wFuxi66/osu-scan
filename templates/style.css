@@ -259,7 +259,7 @@ button {
 
 .sharp {
     opacity: 0;
-    transition: opacity .3s, transform .6s var(--glide);
+    transition: opacity .3s;
 }
 
 .sharp.ready {
@@ -1031,7 +1031,6 @@ button {
     z-index: 1;
     left: var(--edge);
     bottom: 22px;
-    margin: 0;
     color: rgba(255, 255, 255, .8);
     font-size: 14.5px;
 }
@@ -1049,10 +1048,8 @@ button {
     border: 0;
     background: none;
     color: inherit;
-    cursor: pointer;
 }
 
-.credit button[hidden],
 .credit button.held .pause,
 .credit button:not(.held) .play {
     display: none;
@@ -1301,7 +1298,6 @@ footer {
     font-size: 14.5px;
 }
 
-.lineup~footer,
 main:has(.lineup)+footer {
     margin-top: 60px;
 }
