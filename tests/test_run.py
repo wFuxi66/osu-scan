@@ -11,7 +11,7 @@ from unittest import mock
 import truth
 from helpers import Killed, reveal, small
 from fake_osu import World
-from osuscan import run, state
+from osuscan import mirror, run, state
 from osuscan.osu import Osu
 from osuscan.store import Firebase, read_file, read_manifest
 
@@ -89,6 +89,27 @@ class RunTests(RunCase):
         kept = self.world.firebase.get('dev/v2/files')
         self.assertLessEqual(len(kept['mappers']), 2)
         self.assertIn(dict(manifest['files'])['mappers'], kept['mappers'])
+
+    def test_the_mirror_has_what_browsers_ask_for_now_and_what_they_did_before(self):
+        folder = os.path.join(os.path.dirname(self.state_file), 'mirror')
+        held = lambda: {os.path.relpath(os.path.join(at, name), os.path.join(folder, 'data')).replace(os.sep, '/')
+                        for at, _, names in os.walk(folder) for name in names}
+        addresses = lambda: {f'{name}.{version}.json' for name, version in self.world.firebase.get('dev/v2/manifest')['files']
+                             if name.partition('/')[0] in mirror.BIG}
+        self.run_it(MIRROR_FOLDER=folder)
+        first = addresses()
+        self.assertEqual(held(), first)
+        self.world.advance(5)
+        self.assertEqual(self.run_it(MIRROR_FOLDER=folder), 0, self.log)
+        second = addresses()
+        self.assertNotEqual(first, second)
+        self.assertEqual(held(), first | second)
+        for address in second:
+            name, version, _ = address.split('.')
+            with self.world.installed():
+                content = gzip.decompress(read_file(Firebase(URL, SECRET, 'dev'), name, version))
+            with open(os.path.join(folder, 'data', address), 'rb') as f:
+                self.assertEqual(f.read(), content, address)
 
     def test_never_touches_the_old_paths_or_another_namespace(self):
         self.world.firebase.update({'dev/bn_years/x': 1, 'preprod/mappers/x': 2})

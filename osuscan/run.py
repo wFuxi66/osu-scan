@@ -7,7 +7,7 @@ import time
 
 from dotenv import load_dotenv
 
-from . import boards, seed
+from . import boards, mirror, seed
 from . import state as states
 from .osu import UPDATE_PER_MINUTE, Osu, Unreadable
 from .store import StoreError, connect, nonsense, publish, read_file, read_manifest
@@ -60,6 +60,9 @@ def share(state, store, manifest, accept=False):
         output('copied', 'yes')
     written, sent = publish(store, files, totals, manifest, again=accept, **about)
     print(f'Published {written} of {len(files)} files, {sent / 1e6:.1f} MB.', flush=True)
+    if folder := os.environ.get('MIRROR_FOLDER'):
+        mirror.write(folder, files, manifest)
+        output('mirrored', 'yes')
     return True
 
 

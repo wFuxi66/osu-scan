@@ -27,6 +27,12 @@ not published; after reading why in the log, run the workflow with `accept`.
 After changing a page, `node tests/layout.js http://127.0.0.1:5000` opens every page at ten screen sizes
 and lists what overlaps, sticks out or is too small to tap. Add a folder to also get pictures.
 
+## The big files
+
+Render's free plan includes 5 GB of traffic a month, so each update also puts the files browsers load on
+GitHub Pages (`osuscan/mirror.py`). A page that cannot get one there asks the site instead. To stop using
+the copy, set `MIRROR` to nothing in Render.
+
 ## Databases
 
 `main` writes to `preprod/`, which the live site reads (the name is historical). Other branches write

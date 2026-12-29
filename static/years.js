@@ -43,7 +43,7 @@ function load() {
     const y = year;
     if (!loaded[y] || loaded[y] === 'failed') {
         loaded[y] = 'loading';
-        getJSON(PAGE.files[y]).then(d => loaded[y] = d, () => loaded[y] = 'failed').then(() => { if (y === year) render(); });
+        getFile(PAGE.files[y]).then(d => loaded[y] = d, () => loaded[y] = 'failed').then(() => { if (y === year) render(); });
     }
     render();
 }

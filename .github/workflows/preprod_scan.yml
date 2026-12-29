@@ -36,8 +36,12 @@ jobs:
       # Else a run started by hand is dropped when the next scheduled one arrives.
       queue: max
 
+    outputs:
+      mirrored: ${{ steps.update.outputs.mirrored }}
+
     env:
       PYTHONUNBUFFERED: "1"
+      MIRROR_FOLDER: ${{ github.ref_name == 'main' && 'mirror' || '' }}
       OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
@@ -69,6 +73,14 @@ jobs:
           key: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-${{ env.FIREBASE_NS }}-
 
+      # The big files of the last updates, see osuscan/mirror.py.
+      - uses: actions/cache@v4
+        if: env.MIRROR_FOLDER != ''
+        with:
+          path: mirror
+          key: mirror-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mirror-
+
       - name: Update
         id: update
         run: python -m osuscan.run
@@ -88,6 +100,25 @@ jobs:
           name: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}
           path: state.json.gz
           retention-days: 30
+
+      - uses: actions/upload-pages-artifact@v4
+        if: always() && steps.update.outputs.mirrored == 'yes'
+        with:
+          path: mirror
+          retention-days: 1
+
+  # The copy of the big files on GitHub Pages. Without it the site gets them from Render.
+  mirror:
+    needs: update
+    if: always() && needs.update.outputs.mirrored == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
 
   # Whatever happened above, or one bad update would be the last one.
   next:

@@ -97,6 +97,10 @@ def pack(content):
     return hashlib.sha256(content).hexdigest()[:12], content
 
 
+def file_name(name, version):
+    return f'{name}.{version}.json'
+
+
 def read_manifest(store, timeout=15):
     """{'files': {name: hash}, 'totals': {...}, 'updated': seconds...}, or None before the first one."""
     manifest = store.get('manifest', timeout)

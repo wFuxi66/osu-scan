@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-mirror="{{ mirror }}">
 
 <head>
     <meta charset="UTF-8">
@@ -16,6 +16,9 @@
     {% for name in scripts %}
     <script defer src="{{ static_file(name) }}"></script>
     {% endfor %}
+    {% if mirror and files %}
+    <link rel="preconnect" crossorigin href="{{ mirror }}">
+    {% endif %}
     {% for url in preload %}
     <link rel="preload" as="fetch" crossorigin href="{{ url }}">
     {% endfor %}

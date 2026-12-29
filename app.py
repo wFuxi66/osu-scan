@@ -15,7 +15,7 @@ from osuscan.boards import FIRST_YEAR, featured_year
 from osuscan.osu import SITE_PER_MINUTE, Busy, NotFound, Osu, Unreadable
 from osuscan.published import Published
 from osuscan.scan import SCANS, scan
-from osuscan.store import StoreError, connect
+from osuscan.store import StoreError, connect, file_name
 
 load_dotenv()
 
@@ -48,12 +48,18 @@ def static_file(name):
         return url_for('static', filename=name, v=hashlib.sha256(f.read()).hexdigest()[:8])
 
 
+# GitHub Pages has a copy of the big files at the same addresses (see osuscan/mirror.py), because the
+# free plan of Render allows 5 GB a month. A browser that cannot get one there asks us.
+MIRROR = os.environ.get('MIRROR', 'https://wfuxi66.github.io/osu-scan' if 'RENDER' in os.environ else '')
+
+
 def data(name):
     """The address of a published file, which changes with its content too."""
     try:
-        return url_for('published_file', name=name, v=published.version(name))
+        version = published.version(name)
     except StoreError:
-        return url_for('published_file', name=name)
+        version = None
+    return url_for('published_file', address=file_name(name, version) if version else name)
 
 
 @app.context_processor
@@ -62,11 +68,12 @@ def in_templates():
         updated = datetime.fromtimestamp(published.current()['updated'], timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     except StoreError:
         updated = None
-    return {'static_file': static_file, 'data': data, 'updated': updated}
+    return {'static_file': static_file, 'data': data, 'updated': updated, 'mirror': MIRROR}
 
 
 # Only our own scripts, and pictures from osu!: a name that got through as code would do nothing.
 POLICY = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.ppy.sh; "
+          f"connect-src 'self' {'/'.join(MIRROR.split('/')[:3])}; "
           "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
 
@@ -120,16 +127,17 @@ def old_preview_result(address):
 
 # ---- Published data ----
 
-@app.route('/data/<path:name>')
+@app.route('/data/<path:address>')
 @limiter.exempt
-def published_file(name):
+def published_file(address):
+    name, _, asked = address.removesuffix('.json').partition('.')
     if name.partition('/')[0] not in ('home', 'top', 'mappers', 'nominators', 'duos', 'art', 'year'):
         return jsonify(error='No such data'), 404
     if published.version(name) is None:
         return jsonify(error='No such data'), 404
     version, content = published.gzipped(name)
     response = Response(content, mimetype='application/json', headers={'Vary': 'Accept-Encoding'})
-    response.headers['Cache-Control'] = FOREVER if request.args.get('v') == version else 'no-cache'
+    response.headers['Cache-Control'] = FOREVER if asked == version else 'no-cache'
     response.set_etag(version)
     if 'gzip' in request.headers.get('Accept-Encoding', ''):
         response.headers['Content-Encoding'] = 'gzip'

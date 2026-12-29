@@ -73,7 +73,7 @@ function need(...names) {
         if (got[name] || asked.has(name)) continue;
         asked.add(name);
         failed.delete(name);
-        getJSON(PAGE.files[name]).then(content => {
+        getFile(PAGE.files[name]).then(content => {
             got[name] = content;
             if (content.id) places[name] = new Map(content.id.map((id, i) => [id, i]));
             if (name === 'nominators') keepTitles(content.art);

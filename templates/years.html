@@ -5,7 +5,7 @@
 {% set ns = namespace(files={}) %}
 {% for year in range(first_year, last_year + 1) %}{% set _ = ns.files.update({year|string: data('year/' ~ year)}) %}{% endfor %}
 {% set files = ns.files %}
-{% set preload = [files.get(request.args.get('year')) or files[featured|string]] %}
+{% set preload = [mirror ~ (files.get(request.args.get('year')) or files[featured|string])] %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
 {% block content %}

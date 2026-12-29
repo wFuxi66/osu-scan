@@ -58,3 +58,18 @@ const day = (s, extra = {}) => new Date(s).toLocaleDateString('en-GB', { day: 'n
 // A year is over once an update has run in a later one.
 const isOver = year => Boolean(PAGE.updated) && new Date(PAGE.updated).getUTCFullYear() > year;
 const getJSON = (url, options) => fetch(url, options).then(r => r.ok ? r.json() : Promise.reject(r.status));
+
+// The big files come from a copy elsewhere (MIRROR in app.py). If it lacks one, fails, or takes
+// PATIENCE ms to begin to answer, our own server has the same file.
+const MIRROR = document.documentElement.dataset.mirror, PATIENCE = 4000;
+async function getFile(url) {
+    if (MIRROR) {
+        const slow = new AbortController(), timer = setTimeout(() => slow.abort(), PATIENCE);
+        try {
+            const answer = await fetch(MIRROR + url, { signal: slow.signal });
+            clearTimeout(timer);
+            if (answer.ok) return await answer.json();
+        } catch { } finally { clearTimeout(timer); }
+    }
+    return getJSON(url);
+}

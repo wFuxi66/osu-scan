@@ -121,13 +121,22 @@ class DataTests(WebCase):
     def test_a_versioned_file_is_kept_for_good_and_any_other_is_checked(self):
         with self.world.installed():
             version = site.published.version('mappers')
-        kept = self.ask(f'/data/mappers?v={version}', headers=BROWSER)
+        kept = self.ask(f'/data/mappers.{version}.json', headers=BROWSER)
         self.assertIn('immutable', kept.headers['Cache-Control'])
         self.assertEqual(json.loads(gzip.decompress(kept.data)), json.loads(json.dumps(self.files['mappers'])))
-        old = self.ask('/data/mappers?v=older', headers=BROWSER)
+        old = self.ask('/data/mappers.older.json', headers=BROWSER)
         self.assertEqual(old.headers['Cache-Control'], 'no-cache')
         again = self.ask('/data/mappers', headers={**BROWSER, 'If-None-Match': old.headers['ETag']})
         self.assertEqual((again.status_code, again.data), (304, b''))
+
+    def test_big_files_come_from_the_mirror_and_only_from_there_or_here(self):
+        with mock.patch.object(site, 'MIRROR', 'https://mirror.test/copy'):
+            for page, file in (('/leaderboard?board=sets&mode=osu', 'mappers'), ('/years', 'year/')):
+                html = self.ask(page).get_data(as_text=True)
+                self.assertRegex(html, rf'rel="preload" as="fetch" crossorigin href="https://mirror\.test/copy/data/{file}')
+                self.assertIn('data-mirror="https://mirror.test/copy"', html)
+        self.assertNotIn('mirror.test', self.ask('/years').get_data(as_text=True))
+        self.assertRegex(site.POLICY, r"connect-src 'self' ?(https://[a-z.0-9]+)?;")
 
     def test_a_browser_without_gzip_gets_plain_json(self):
         self.assertEqual(self.ask('/data/home').get_json(), json.loads(json.dumps(self.files['home'])))
