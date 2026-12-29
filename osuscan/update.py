@@ -433,8 +433,10 @@ class Update:
                     self.doubts.setdefault(uid, set()).add(None)
             self.explained[uid] = kinds
         if self.queue:
-            self.check()
-            self.held = holdings(self.sets)
+            try:
+                self.check()
+            finally:        # also when the run is cut there: some may have been found
+                self.held = holdings(self.sets)
 
     def compare_listing(self, uid, kind, ours):
         for sid in ours ^ self.osu.whole_listing(uid, kind).keys():

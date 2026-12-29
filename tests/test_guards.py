@@ -252,6 +252,22 @@ class UpdateTests(unittest.TestCase):
         self.site.update(1, fail=no_events)
         self.assertIn(sid, self.site.state()['sets'])
 
+    def test_a_map_found_just_before_the_run_is_cut_is_not_counted_twice(self):
+        host = max((u for u in self.world.users.values() if u.visible), key=lambda u: u.subs).id
+        sid = self.world.new_set(host, [('osu', [host])], 'ranked')
+        self.world.take_down(sid)
+        self.world.sleep(3 * 86400)
+        real = Update.check
+
+        def cut(work):
+            real(work)
+            if work.explained:
+                raise GiveUp('the time is up')
+        with mock.patch.object(Update, 'check', cut):
+            self.site.update(fail=lambda q: 500 if q.kind == 'events' else None)
+        self.assertIn(sid, self.site.state()['sets'])
+        self.assertFalse(any(self.site.state()['people'][host]['extra'].values()))
+
     def test_a_mapset_with_more_than_two_nominators_is_not_done_with_two(self):
         bset = next(s for s in self.world.sets.values() if s.status == 'ranked' and len(s.noms) > 2)
         kept = self.site.state()
