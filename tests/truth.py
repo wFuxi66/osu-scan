@@ -213,7 +213,7 @@ def home(w, uid):
     mine = [w.sets[i] for i in w.hosted[uid] if not w.sets[i].deleted]
     counted_sets = [s for s in mine if s.status in (*BOARD, 'qualified')]
     return {
-        'guests': table((g, s, s.updated) for s in counted_sets for g in {u for m in counted(s) for u in m.owners} - {uid}),
+        'guests': table((g, s, s.ranked or s.updated) for s in counted_sets for g in {u for m in counted(s) for u in m.owners} - {uid}),
         'nominators': table((n, s, s.ranked) for s in mine if s.status in NOMINATED for n, _ in s.noms),
         'nominated': table((s.host, s, s.ranked) for i in w.nominated[uid] for s in [w.sets[i]] if s.status in NOMINATED and not s.deleted),
         'hosts': table((s.host, s, s.ranked) for s in w._listed(uid, 'guest')),

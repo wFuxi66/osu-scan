@@ -22,6 +22,11 @@ A skipped or interrupted update is made up for by the next one. Each update comp
 reads with our own counts, and fails if more than one in ten disagree. Totals that change too much are
 not published; after reading why in the log, run the workflow with `accept`.
 
+## Checking the layout
+
+After changing a page, `node tests/layout.js http://127.0.0.1:5000` opens every page at ten screen sizes
+and lists what overlaps, sticks out or is too small to tap. Add a folder to also get pictures.
+
 ## Databases
 
 `main` writes to `preprod/`, which the live site reads (the name is historical). Other branches write

@@ -139,7 +139,7 @@ def entry(sid, bset, whom):
     for m in bset['maps']:
         for uid in m.makers if m.counted else ():
             if uid != bset['host']:
-                guests.setdefault(uid, m.updated[:10])
+                guests[uid] = date
     noms = sorted(bset['noms']) if bset['status'] in NOMINATED else []
     return [sid, loved, date, list(guests.items()), noms]
 

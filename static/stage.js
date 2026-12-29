@@ -1,7 +1,7 @@
 // Song select, on the boards, the years and the results: whoever is picked fills the left of
 // the screen, the list runs down the right.
 // Asking for innerWidth would lay the page out again each time.
-const narrow = matchMedia('(max-width: 860px)');
+const narrow = matchMedia('(max-width: 1099px)');
 const phone = () => narrow.matches;
 const rowHeight = () => phone() ? 71 : 77;      // a panel and its gap, as in templates/style.css
 const glide = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -30,6 +30,9 @@ function redraw(id, html) {
     const held = $(id).contains(document.activeElement) ? document.activeElement.dataset.k : null;
     $(id).innerHTML = html;
     if (held !== null) $(id).querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
+    // A phone scrolls the boards sideways, and the one that is open has to be in view.
+    const on = id === 'tabs' && $(id).querySelector('[aria-pressed=true]');
+    if (on) $(id).scrollLeft = on.offsetLeft - ($(id).clientWidth - on.offsetWidth) / 2;
 }
 const onPick = (id, use) => $(id).addEventListener('click', e => {
     const b = e.target.closest('button');
@@ -221,6 +224,8 @@ const Stage = {
 };
 
 $('jump').addEventListener('click', () => Stage.pick(0));
+// On a phone the rows that match are below the screen.
+$('q').addEventListener('input', () => { if (phone()) document.querySelector('.filters').scrollIntoView(); });
 for (const target of [$('carousel'), window]) target.addEventListener('scroll', () => Stage.draw(), { passive: true });
 let laidOut = rowHeight();
 addEventListener('resize', () => {

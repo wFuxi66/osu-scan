@@ -91,7 +91,6 @@ function landed(name) {
     if (name === 'art') { if (Stage.rows.length) Stage.paint(); return; }
     version++;
     render(true);
-    if (settled('mappers') && settled('nominators')) need('art');       // only the names of songs
 }
 const settled = name => got[name] || failed.has(name);
 
@@ -179,6 +178,9 @@ function duos() {
 
 const fact = (b, v, place) => [UNITS[b], v > 99999 ? compact.format(v) : num(v), ordinal(place)];
 const otherBoards = () => Object.keys(UNITS).filter(b => b !== board);
+// The names of songs are a third of what this page downloads, and the first hundred rows bring their own.
+const needTitle = r => { if (!r.id2 && r.art && !r.art[1] && !TITLES.has(r.art[0]) && !failed.has('art')) need('art'); };
+const factsOf = r => { needTitle(r); return facts(r); };
 const facts = r => r.id2 ? [['mode', MODE_NAMES[r.mode]]] : otherBoards().flatMap(b => {
     const i = places[BOARDS[b].files[0]]?.get(r.id), v = i === undefined ? 0 : valuesOf(b)[i];
     return v > 0 ? [fact(b, v, placeAmong(valuesOf(b), v))] : [];
@@ -226,7 +228,7 @@ function render(stay = false) {
     if (!here || waiting) return Stage.message('Loading the board…');
     const all = rowsOf(board);
     Stage.show(matching(all, query), {
-        unit: cfg.unit, total: all.length, facts, stay,
+        unit: cfg.unit, total: all.length, facts: factsOf, stay,
         empty: query ? nobody(query, cfg.on.includes('mode') ? mode : 'all') : ['Nobody on this board.'],
     });
 }
