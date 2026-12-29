@@ -37,20 +37,20 @@ async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '' } = {})
     page.settle = () => new Promise(done => setImmediate(done));
     page.click = (row, k) => { $(row).fire('click', { target: { closest: () => ({ dataset: { k: String(k) } }) } }); return page.settle(); };
     page.arrive = (which = /./) => { for (const [address, done] of waiting) if (which.test(address)) done(); return page.settle(); };
-    page.rows = () => Array.from(page.run('Stage.rows'), r => [r.id, r.v]);
+    page.rows = () => Array.from(page.run('Stage.rows'), r => [[r.id, r.id2, r.id3, r.mode].filter(Boolean).join(), r.v]);
     for (const file of SCRIPTS) vm.runInContext(fs.readFileSync(file, 'utf8'), window, { filename: file });
     await page.settle();
     return page;
 }
-const sorted = rows => [...rows].sort(([a], [b]) => a - b);
+const sorted = rows => [...rows].sort(([a], [b]) => a < b ? -1 : 1);
 
 test('every filter shows the figures of the maps it leaves', async () => {
     const plain = await open(), without = await open(`?exclude=${hosts}`);
     for (const [board, mode, scope, loved, leaveOut, figures] of cases) {
         const page = leaveOut ? without : plain;
-        await Promise.all([page.click('tabs', board), page.click('mode', mode), scope && page.click('scope', scope),
+        await Promise.all([page.click('tabs', board), page.click('mode', mode), scope && page.click(board === 'duos' ? 'group' : 'scope', scope),
             page.run('withLoved') !== loved && page.click('loved', '1')]);
-        assert.deepStrictEqual(sorted(page.rows()), sorted(Object.entries(figures).map(([id, v]) => [Number(id), v])), [board, mode, scope, loved, leaveOut].join());
+        assert.deepStrictEqual(sorted(page.rows()), sorted(Object.entries(figures)), [board, mode, scope, loved, leaveOut].join());
     }
 });
 

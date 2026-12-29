@@ -61,6 +61,14 @@ class BrowserTests(WebCase):
                             if board == 'sets' and mode == 'all' and scope != 'guest':
                                 figures[self.lucky] += 2
                             cases.append([board, mode, scope, loved, bool(out), figures])
+        nominators, (first, second, modes, counts, ids, _, alone, _, trios) = self.files['nominators'], self.files['duos']
+        for mode in ('all', *truth.ORDER):
+            fits = truth.ORDER if mode == 'all' else (mode,)
+            totals = [sum(split) for split in zip(*(nominators['figures'][m] for m in fits))]
+            cases.append(['bns', mode, None, True, False, {uid: n for uid, n in zip(nominators['id'], totals) if n}])
+            for group, columns in (('all', (first, second, modes, counts)), ('two', (first, second, modes, alone)), ('trios', trios[:5])):
+                cases.append(['duos', mode, group, True, False, {','.join([*(str(ids[p]) for p in people), truth.ORDER[m]]): n
+                              for *people, m, n in zip(*columns) if n and truth.ORDER[m] in fits}])
         pages = {b: json.loads(re.search(r'id="page">(.*?)</script>', self.ask(f'/leaderboard?board={b}').text, re.S)[1]) for b in BOARDS}
         answers = {address: self.ask(address).get_json()
                    for address in [*pages['mappers']['files'].values(), *(f'/api/host_guests/{h}' for h in hosts)]}
