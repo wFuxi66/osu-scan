@@ -33,6 +33,8 @@ jobs:
     concurrency:
       group: preprod-scan
       cancel-in-progress: false
+      # Else a run started by hand is dropped when the next scheduled one arrives.
+      queue: max
 
     env:
       PYTHONUNBUFFERED: "1"
@@ -78,10 +80,9 @@ jobs:
           path: state.json.gz
           key: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Once a day. To go back to one: download it from the run's page, then
-      # FIREBASE_NS=preprod python -m osuscan.run restore state.json.gz
+      # Once a day. The README says how to go back to one.
       - name: Keep a backup
-        if: steps.update.outputs.copied == 'yes'
+        if: always() && steps.update.outputs.copied == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}

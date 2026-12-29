@@ -14,7 +14,7 @@ from .store import StoreError, connect, nonsense, publish, read_file, read_manif
 from .update import Update
 
 PATIENCE = 120              # seconds for one read, waits included
-UPDATE_MINUTES = 20         # an update takes about one; this is after a long silence
+UPDATE_MINUTES = 40         # an update takes about one; this is after a long silence
 FIRST_READ_MINUTES = 300    # GitHub stops a job after 360
 COPY_EVERY = 20 * 3600      # how often the state itself is published, as its own backup
 SILENT_TOO_LONG = 6 * 3600  # an outage this long, or a refused key, is worth an e-mail from GitHub
@@ -56,7 +56,7 @@ def share(state, store, manifest, accept=False):
     if not manifest or state['updated'] - manifest.get('copied', 0) > COPY_EVERY or accept:
         files['state'], about['copied'] = states.dump(state), state['updated']
         output('copied', 'yes')
-    written, sent = publish(store, files, totals, manifest, **about)
+    written, sent = publish(store, files, totals, manifest, again=accept, **about)
     print(f'Published {written} of {len(files)} files, {sent / 1e6:.1f} MB.', flush=True)
     return True
 
@@ -88,7 +88,10 @@ def update():
         print(f'  {kind:<18}{n:>6}{osu.seconds[kind]:>8.0f}s')
     if not state['complete']:
         print('The first read is not over. The site keeps the last good data; the next run goes on.', flush=True)
-        return 0
+        if manifest:
+            return 0
+        print('::error::Nothing is published yet: start this again.', flush=True)
+        return 1
     if not share(state, store, manifest, accept=os.environ.get('ACCEPT') == 'true'):
         return 1
     if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
@@ -106,7 +109,13 @@ def restore(path):
     if state is None:
         print('This file was written by another version.')
         return 1
-    store = connect(os.environ['FIREBASE_NS'] if os.environ.get('FIREBASE_URL') else '')
+    if not state['complete']:
+        print('This state is from a first read that was not over: it holds only part of the maps.')
+        return 1
+    if not os.environ.get('FIREBASE_URL'):
+        print('FIREBASE_URL and FIREBASE_SECRET are not set, so there is nothing to restore to.')
+        return 1
+    store = connect(os.environ['FIREBASE_NS'])
     state['line'] = int(time.time())        # what is kept elsewhere belongs to the past now
     share(state, store, read_manifest(store), accept=True)
     states.save(state)

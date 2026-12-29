@@ -53,7 +53,8 @@ Every run compares the profiles it reads with our own counts, and fails when the
 To see `dev/` locally, set `NEXT_FIREBASE_NS=dev`. The boards are under `v2/` in each.
 
 **Going back**: each day's state is kept for 30 days with the workflow run that made it. Download
-it, then `FIREBASE_NS=preprod python -m osuscan.run restore state.json.gz`.
+it, wait until no update is running, then in PowerShell, with the Firebase keys in `.env`:
+`$env:FIREBASE_NS = 'preprod'; python -m osuscan.run restore state.json.gz`
 
 ## Technical Stack
 Python, Flask, osu! API v2, Firebase Realtime Database, GitHub Actions, Render.

@@ -10,7 +10,7 @@ import truth
 from helpers import Site, reveal, small
 from osuscan import state, store
 from osuscan.rules import Map, record
-from osuscan.update import Update
+from osuscan.update import GiveUp, Update
 
 ANSWER = {'id': 5, 'user_id': 1, 'status': 'ranked', 'creator': 'x', 'beatmaps': [
     {'id': 9, 'mode': 'osu', 'user_id': 1, 'last_updated': '2020', 'status': 'ranked', 'playcount': 3}]}
@@ -120,6 +120,17 @@ class UpdateTests(unittest.TestCase):
         self.site.update(1, fail=lambda q: 500 if q.kind == 'events' else None)
         self.assertIn(sid, self.site.state()['sets'])
         self.assertFalse(any(self.site.state()['people'][host]['extra'].values()))
+
+    def test_a_difference_a_cut_run_never_looked_into_is_looked_into_next_time(self):
+        host = max((u for u in self.world.users.values() if u.visible), key=lambda u: u.subs).id
+        sid = self.world.new_set(host, [('osu', [host])], 'ranked')
+        self.world.take_down(sid)
+        self.world.sleep(3 * 86400)
+        no_events = lambda q: 500 if q.kind == 'events' else None
+        with mock.patch.object(Update, 'look_into_differences', side_effect=GiveUp('the time is up')):
+            self.site.update(fail=no_events)
+        self.site.update(1, fail=no_events)
+        self.assertIn(sid, self.site.state()['sets'])
 
     def test_a_mapset_with_more_than_two_nominators_is_not_done_with_two(self):
         bset = next(s for s in self.world.sets.values() if s.status == 'ranked' and len(s.noms) > 2)

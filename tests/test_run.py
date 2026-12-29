@@ -11,7 +11,7 @@ from unittest import mock
 import truth
 from helpers import Killed, reveal, small
 from fake_osu import World
-from osuscan import run
+from osuscan import run, state
 from osuscan.store import Firebase, read_file, read_manifest
 
 URL, SECRET = 'https://fake.firebaseio.test', 'database-secret'
@@ -131,11 +131,12 @@ class RunTests(RunCase):
             self.run_it(fail=cut)
         self.assertIsNone(self.world.firebase.get('dev'))
         while self.world.firebase.get('dev') is None:
-            self.assertEqual(self.run_it(), 0, self.log)
+            self.run_it()
         self.assert_true()
 
-    def test_an_unfinished_first_read_publishes_nothing_and_is_no_failure(self):
-        self.assertEqual(self.run_it(fail=lambda q: 503 if q.kind == 'user' else None), 0, self.log)
+    def test_an_unfinished_first_read_publishes_nothing_and_says_so(self):
+        self.assertEqual(self.run_it(fail=lambda q: 503 if q.kind == 'user' else None), 1, self.log)
+        self.assertIn('start this again', self.log)
         self.assertIsNone(self.world.firebase.get('dev'))
         self.assertEqual(self.run_it(), 0, self.log)
         self.assert_true()
@@ -175,6 +176,34 @@ class RunTests(RunCase):
         self.world.advance(1)
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertIn('published copy', self.log)
+
+    def test_restore_refuses_when_it_could_not_help(self):
+        self.run_it()
+        kept = self.state_file + '.old'
+        os.replace(self.state_file, kept)
+        self.assertEqual(self.run_it('restore', kept, FIREBASE_URL=''), 1)
+        with open(kept, 'rb') as f:
+            partial = {**state.parse(f.read()), 'complete': False}
+        with open(kept, 'wb') as f:
+            f.write(state.dump(partial))
+        before = self.published()
+        self.assertEqual(self.run_it('restore', kept), 1)
+        self.assertEqual(self.published(), before)
+
+    def test_accepting_writes_a_file_the_database_lost(self):
+        self.run_it()
+        before = self.published()
+        self.world.firebase.update({'dev/v2/files/year/2008': None})
+        self.assertEqual(self.run_it(ACCEPT='true'), 0, self.log)
+        self.assertEqual(self.published().keys(), before.keys())
+
+    def test_one_very_followed_mapper_being_restricted_does_not_stop_the_site(self):
+        for i, user in enumerate(self.world.users.values()):
+            user.subs = 15_000 if i == 5 else 50
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.world.restrict(list(self.world.users)[5])
+        self.world.sleep(3 * 86400)
+        self.assertEqual(self.run_it(), 0, self.log)
 
     def test_says_where_it_publishes_or_does_nothing(self):
         os.environ.pop('FIREBASE_NS')

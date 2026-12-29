@@ -277,7 +277,8 @@ class Tally:
                 'favourites': sum(s['favs'] for s in public), 'mappers': len(self.on_board),
                 'guest credits': sum(n for c in self.mappers.values() for (f, _), n in c.items() if f == 'guestSets'),
                 'nominations': sum(sum(c.values()) for c in self.nominated.values()),
-                'subscribers': sum(p['subs'] for p in self.people.values()),
+                # People, not subscribers: one very followed mapper being restricted is no lost data.
+                'mappers with subscribers': sum(p['subs'] > 0 for p in self.people.values()),
                 **{f'mapsets of {y}': tally['sets'] for y, tally in sorted(self.years.items())}}
 
 

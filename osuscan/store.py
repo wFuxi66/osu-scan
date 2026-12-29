@@ -111,16 +111,17 @@ def read_file(store, name, version, timeout=15):
     return content
 
 
-def publish(store, files, totals, before, **about):
+def publish(store, files, totals, before, again=False, **about):
     """Write what changed since the manifest `before`. `about` goes in the manifest as it is.
 
+    `again` also writes what did not change, in case the database lost some of it.
     Returns (files written, bytes sent).
     """
     before = before or {'files': [], 'old': []}
     packed = {name: pack(content) for name, content in files.items()}
     current = dict(before['files'])
-    changed = {name: p for name, p in packed.items() if current.get(name) != p[0]}
-    replaced = [f'{name}/{current[name]}' for name in changed if name in current]
+    changed = {name: p for name, p in packed.items() if again or current.get(name) != p[0]}
+    replaced = [f'{name}/{current[name]}' for name, p in changed.items() if current.get(name, p[0]) != p[0]]
 
     writes = {f'files/{name}/{version}': split(content) for name, (version, content) in changed.items()}
     # Replaced files stay for one more update: the site may still be reading them.

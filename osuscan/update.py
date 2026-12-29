@@ -54,6 +54,7 @@ class Update:
         self.queue = dict.fromkeys(state['check'])      # a set that keeps its order
         self.profiles = {}      # {person: the counts on the profile read in this run}
         self.doubts = {}        # {person: the mapsets that may explain a different count}
+        self.looked = False     # whether every difference of this run was looked into
         self.held = {}          # who has which mapsets, once all of those were read
         self.agreed = self.compared = 0
         # What an earlier version already knew (see seed.py): saves asking osu! again.
@@ -401,6 +402,7 @@ class Update:
                 if (self.people[uid]['extra'].get(kind) != more     # else looked at before, for nothing
                         and not self.attempt(self.compare_listing, uid, kind, set(self.held[uid][kind]))):
                     self.doubts.setdefault(uid, set()).add(None)
+        self.looked = True
         if self.queue:
             self.check()
             self.held = holdings(self.sets)
@@ -430,7 +432,8 @@ class Update:
         """Keep what a profile counts beyond what could be found, and say whether all was read."""
         differences = self.differences()
         for uid, extra in differences.items():
-            if any(sid is None or sid in self.queue for sid in self.doubts.get(uid, ())):
+            unexplained = not self.looked and extra != self.people[uid]['extra']
+            if unexplained or any(sid is None or sid in self.queue for sid in self.doubts.get(uid, ())):
                 self.people[uid]['read'] = 1        # long ago: compared again on the next run
             else:
                 self.people[uid]['extra'] = extra
