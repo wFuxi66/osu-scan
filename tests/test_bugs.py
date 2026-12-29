@@ -199,7 +199,7 @@ class Nominations(Case):
     def test_two_who_nominated_a_set_of_several_modes_are_a_duo_of_it(self):
         """One works in osu! first, the other in taiko first. They shared this set all the same."""
         mapset = {'title': 't', 'artist': 'a', 'creator': 'h', 'host': 1, 'status': 'ranked', 'ranked': '2020-01-01T00:00:00Z',
-                  'updated': '2020-01-01T00:00:00Z', 'nsfw': False, 'favs': 0, 'plays': 2, 'modes': ['osu', 'taiko'],
+                  'updated': '2020-01-01T00:00:00Z', 'favs': 0, 'plays': 2, 'modes': ['osu', 'taiko'],
                   'noms': {2: '', 3: ''}, 'noms_sure': True,
                   'maps': [Map(1, 'osu', 'ranked', 1, 1, '', [1]), Map(2, 'taiko', 'ranked', 1, 1, '', [1])]}
         kept = state.new()

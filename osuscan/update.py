@@ -31,7 +31,7 @@ VANISHED_TOLERATED = 25     # people and maps gone in one run; more is osu! in t
 SAVE_EVERY = 300            # seconds, so that a killed run loses little
 
 # What osu! announces and the boards care about.
-EVENTS = ['qualify', 'disqualify', 'rank', 'love', 'remove_from_loved', 'beatmap_owner_change', 'nsfw_toggle']
+EVENTS = ['qualify', 'disqualify', 'rank', 'love', 'remove_from_loved', 'beatmap_owner_change']
 NEW_TO_US = ('qualify', 'rank', 'love')
 EVENT_PAGES = 200           # osu! answers page 200 again for every page after it
 EVENTS_REMEMBERED = 500

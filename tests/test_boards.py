@@ -98,7 +98,7 @@ class TopTests(unittest.TestCase):
     def test_duos_with_and_without_others_and_trios(self):
         def mapset(day, *noms, mode='osu'):
             return {'title': 't', 'artist': 'a', 'creator': 'h', 'host': 9, 'status': 'ranked', 'ranked': f'2020-01-0{day}T00:00:00Z',
-                    'updated': '', 'nsfw': False, 'favs': 0, 'plays': 1, 'noms': {uid: mode for uid in noms}, 'noms_sure': True,
+                    'updated': '', 'favs': 0, 'plays': 1, 'noms': {uid: mode for uid in noms}, 'noms_sure': True,
                     'maps': [Map(day, mode, 'ranked', 1, 9, '', [9])]}
         kept = state.new()
         kept['updated'] = 1_800_000_000

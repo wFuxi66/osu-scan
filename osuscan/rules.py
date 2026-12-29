@@ -63,8 +63,7 @@ def record(answer, known=None):
         'host': answer['user_id'], 'creator': answer.get('creator') or '', 'status': answer['status'],
         'ranked': answer.get('ranked_date') or '', 'updated': answer.get('last_updated') or '',
         'title': answer.get('title') or '', 'artist': answer.get('artist') or '',
-        'nsfw': bool(answer.get('nsfw')), 'favs': answer.get('favourite_count') or 0,
-        'plays': answer.get('play_count') or 0, 'maps': maps,
+        'favs': answer.get('favourite_count') or 0, 'plays': answer.get('play_count') or 0, 'maps': maps,
         # {nominator: the modes they nominated it for, '' when not known}
         'noms': known.get('noms', {}),
         # Whether osu! itself named all of them. A list built the other way round can be short.
