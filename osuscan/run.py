@@ -49,16 +49,24 @@ def share(state, store, manifest, accept=False):
     """Compute and publish. Returns False when the result makes no sense and was kept back."""
     files, totals = boards.build(state)
     if manifest and not accept:
-        hours = (state['updated'] - manifest.get('updated', 0)) / 3600
-        if problems := nonsense(manifest['totals'], totals, hours):
+        # Hours spent being refused explain no change, or waiting long enough would do for `accept`.
+        since, until = manifest.get('updated', 0), state['updated']
+        if state.get('refused', 0) > since:
+            until = state['refused']
+        if problems := nonsense(manifest['totals'], totals, (until - since) / 3600):
+            state['refused'] = until
+            states.save(state)
             print('::error::Not published, these changed too much: ' + '; '.join(problems), flush=True)
             return False
+    refused, state['refused'] = state.get('refused', 0), 0
     # The site shows when all of it was last up to date, not when we last tried.
     about = {'updated': state['done'].get('everything', state['updated']), 'line': state['line']}
     if not manifest or state['updated'] - manifest.get('copied', 0) > COPY_EVERY or accept:
         files['state'], about['copied'] = states.dump(state), state['updated']
         output('copied', 'yes')
     written, sent = publish(store, files, totals, manifest, again=accept, **about)
+    if refused:
+        states.save(state)
     print(f'Published {written} of {len(files)} files, {sent / 1e6:.1f} MB.', flush=True)
     if folder := os.environ.get('MIRROR_FOLDER'):
         mirror.write(folder, files, manifest)

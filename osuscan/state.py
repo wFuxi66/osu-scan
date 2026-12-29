@@ -34,6 +34,7 @@ def new():
         'nominators': [],       # everyone Mapper's Guild ever named
         'done': {},             # when each daily or monthly chore was last finished
         'quiet_until': 0,       # osu! asked for silence until then
+        'refused': 0,           # since when the results are held back, see run.share
     }
 
 

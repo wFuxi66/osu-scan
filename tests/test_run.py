@@ -11,7 +11,7 @@ from unittest import mock
 import truth
 from helpers import Killed, reveal, small
 from fake_osu import World
-from osuscan import mirror, run, state
+from osuscan import boards, mirror, run, state
 from osuscan.osu import Osu
 from osuscan.store import Firebase, read_file, read_manifest
 
@@ -176,6 +176,27 @@ class RunTests(RunCase):
             self.assertEqual(self.published(), before)
             self.assertEqual(self.run_it(ACCEPT='true'), 0, self.log)
         self.assertNotEqual(self.published(), before)
+
+    def test_waiting_does_not_publish_what_was_refused(self):
+        self.run_it()
+        before, real, totals = self.published(), boards.Tally.totals, {}
+
+        def wrong(tally):
+            totals.update(real(tally))
+            return {**totals, 'plays': int(totals['plays'] * times)}
+        with mock.patch.object(boards.Tally, 'totals', wrong):
+            for times in (1.05, .9):
+                for hours in (1, 24, 24 * 30):
+                    self.world.sleep(hours * 3600)
+                    self.assertEqual(self.run_it(), 1, f'{times} after {hours} hours')
+                    self.assertIn('Not published', self.log)
+                self.assertEqual(self.published(), before)
+        self.assertEqual(self.run_it(), 0, 'the mistake is gone, so nobody has to accept anything')
+        # A silence osu! or GitHub caused still explains more than an hour does.
+        self.world.sleep(30 * 86400)
+        times = 1.05
+        with mock.patch.object(boards.Tally, 'totals', wrong):
+            self.assertEqual(self.run_it(), 0, self.log)
 
     def test_restore_brings_back_the_boards_of_a_saved_state(self):
         self.run_it()
