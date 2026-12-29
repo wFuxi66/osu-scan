@@ -4,7 +4,7 @@ The answer comes from our own data. osu! is asked for the profile, which says wh
 how many mapsets they have, and for more only when that count moved since the last update.
 """
 from .osu import IDS_PER_CALL, Busy, NotFound, Unreadable
-from .rules import COUNTED, NOMINATED, record
+from .rules import COUNTED, NOMINATED, record, tells_name
 from .store import StoreError
 
 # {scan: (which of their mapsets, the profile lists that show those, whom to count)}
@@ -100,11 +100,9 @@ def changes(osu, uid, listing, ours, listed, extra=0):
 
 
 def learn(names, users):
-    """What osu! calls them now. A deleted account keeps the name it was known by, as in Update.learn_name."""
     for user in users:
-        uid, name = user.get('id'), user.get('username')
-        if uid and name and (uid not in names or name not in ('[deleted user]', f'DeletedUser_{uid}')):
-            names[uid] = name
+        if tells_name(user, names.get(user.get('id'))):
+            names[user['id']] = user['username']
 
 
 def read_new(osu, answers, whom, names):

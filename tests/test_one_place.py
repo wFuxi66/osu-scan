@@ -28,6 +28,11 @@ class OnePlaceTests(unittest.TestCase):
         self.assertEqual(files_with(r"'(approved|graveyard)'"), {'rules.py'},
                          'use BOARDS, RANKED, NOMINATED or COUNTED from osuscan/rules.py')
 
+    def test_what_a_deleted_account_is_called_is_said_in_one_file(self):
+        # seed.py mends names that an earlier version had already lost.
+        self.assertEqual(files_with(r'DeletedUser_|deleted user\]') - {'seed.py'}, {'rules.py'},
+                         'use tells_name from osuscan/rules.py')
+
     def test_each_update_leads_to_the_next(self):
         def workflow(name):
             with open(os.path.join(ROOT, '.github', 'workflows', name), encoding='utf-8') as f:

@@ -9,7 +9,7 @@ from calendar import timegm
 from . import guild
 from .holdings import holdings
 from .osu import IDS_PER_CALL, NotFound, Unreadable
-from .rules import BOARDS, COUNTED, NOMINATED, owners_of, record
+from .rules import BOARDS, COUNTED, NOMINATED, owners_of, record, tells_name
 from .state import person
 
 DAY = 86400
@@ -288,12 +288,8 @@ class Update:
 
     def learn_name(self, user):
         """Free of charge: many answers name the people they mention."""
-        uid, name = user.get('id'), user.get('username')
-        if uid and name and name != '[deleted user]':
-            known = self.people.setdefault(uid, person())
-            # osu! calls a deleted account DeletedUser_<id>: the name it was known by says more.
-            if name != f'DeletedUser_{uid}' or not known['name']:
-                known.update(name=name, named=self.now)
+        if tells_name(user, self.people.get(user.get('id'), {}).get('name')):
+            self.people.setdefault(user['id'], person()).update(name=user['username'], named=self.now)
 
     def read_authors(self):
         """Listings give one author per difficulty. This finds the others, 50 difficulties a time."""

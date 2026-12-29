@@ -32,6 +32,15 @@ class Map(NamedTuple):
         return self.owners if self.owners is not None else [self.author] if self.author else []
 
 
+def tells_name(user, known):
+    """Whether `user`, from any osu! answer, says better than the name we `known` what someone is called.
+
+    osu! calls a deleted account DeletedUser_<id>: the name it was known by says more.
+    """
+    uid, name = user.get('id'), user.get('username')
+    return bool(uid and name) and name != '[deleted user]' and (not known or name != f'DeletedUser_{uid}')
+
+
 def mode_name(name):
     return 'catch' if name == 'fruits' else name or 'osu'
 
