@@ -35,7 +35,7 @@ function render() {
             const row = there.find(x => x.id === r.id);
             return row ? [[label, num(row.v), ordinal(placeAmong(there.map(x => x.v), row.v))]] : [];
         }),
-        empty: query ? nobody(query, mode) : [`Nobody yet in ${year}.`],
+        empty: query ? nobody(query, mode) : [isOver(year) ? 'Nobody on this board.' : `Nobody yet in ${year}.`],
     });
 }
 

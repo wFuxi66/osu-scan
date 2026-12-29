@@ -170,3 +170,10 @@ test('in January, a year that has a file and cannot be read is not called empty'
     assert.strictEqual(await says(`/data/year/${last}.0123.json`), 'This board could not be loaded.');
     assert.strictEqual(await says(`/data/year/${last}`), `Nobody yet in ${last}.`);
 });
+
+test('a year that is over does not wait for anybody', async () => {
+    const page = await open('?year=2010', { years: yearsPage });
+    page.run('loaded[2010].noms = []');
+    await page.click('tabs', 'noms');
+    assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
+});
