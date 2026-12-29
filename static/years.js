@@ -32,7 +32,7 @@ function render() {
     const rows = rankAll(rowsOf(d, board));
     const others = Object.keys(BOARDS).filter(b => b !== board).map(b => [BOARDS[b][1], rowsOf(d, b)]);
     Stage.show(matching(rows, query), {
-        unit, total: rows.length, where: ` in ${year}`,
+        unit, total: rows.length, where: ` in ${year}`, map: board === 'plays' ? 'Their most played map' : undefined,
         facts: r => others.flatMap(([label, there]) => {
             const row = there.find(x => x.id === r.id);
             return row ? [[label, row.v > 99999 ? compact.format(row.v) : num(row.v), ordinal(placeAmong(there.map(x => x.v), row.v))]] : [];

@@ -98,6 +98,8 @@ class Tally:
                 year[board][uid][mode] += 1
                 if cover:
                     year['art'][board][uid] = max(year['art'][board].get(uid, ()), cover)
+                    # Their own set first, as over all years: else one map fills the board with its guests.
+                    year['art']['plays'][uid] = max(year['art']['plays'].get(uid, ()), (own, *cover))
 
         for m in bset['maps'] if public else ():
             if not m.counted:
@@ -107,8 +109,6 @@ class Tally:
                 self.mappers[uid][PLAYS[2 * (not own) + loved_map], m.mode] += m.plays
                 if year:
                     year['plays'][uid][m.mode] += m.plays
-                    if cover:
-                        year['art']['plays'][uid] = max(year['art']['plays'].get(uid, ()), cover)
                 if not own:
                     cell = self.guest(host, uid, m.mode)
                     cell[0] += m.plays

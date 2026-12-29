@@ -94,7 +94,6 @@ def boards(w):
         for m in counted(s) if year else ():
             for uid in m.owners:
                 year['plays'][uid][ours(m.mode)] += m.plays
-                year['art']['plays', uid].append(s)
     plain = ('playcount maps loved_playcount loved_maps own_playcount own_maps own_loved_playcount own_loved_maps sets '
              'own_sets own_favs own_loved_favs').split()
     mappers = []
@@ -112,6 +111,8 @@ def boards(w):
         mappers.append(row)
     mappers.sort(key=lambda r: -r['playcount'])
     first = lambda uid: cover(own_art[uid]) or cover(art[uid])
+    for v in years.values():
+        for uid in v['plays']: v['art']['plays', uid] = v['art']['ranked', uid] or v['art']['gds', uid]     # their own sets first
     years_out = {y: {'total_sets': v['sets'], **{b: rows(w, v[b], {u: v['art'][b, u] for u in v[b]}) for b in ('ranked', 'gds', 'plays')}}
                  for y, v in years.items()}
 
