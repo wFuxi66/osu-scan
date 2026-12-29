@@ -27,6 +27,7 @@ BUSY_PAGES_PER_DAY = 120    # extra reads of the pages whose plays move most
 MISSING_TOLERATED = 25      # maps osu! counts and we lack before a first read is not trusted
 MISSING_PER_PAGE = 10       # more than this gone from one page is a broken search, not removals
 FAILURES_TOLERATED = 5      # in a row, before the run stops asking
+VANISHED_TOLERATED = 25     # people and maps gone in one run; more is osu! in trouble, or the next run's turn
 SAVE_EVERY = 300            # seconds, so that a killed run loses little
 
 # What osu! announces and the boards care about.
@@ -49,7 +50,7 @@ class Update:
         self.saved = time.monotonic()
         self.sets, self.people = state['sets'], state['people']
         self.now = int(time.time())
-        self.failures = 0
+        self.failures = self.vanished = 0
         self.queue = dict.fromkeys(state['check'])      # a set that keeps its order
         self.profiles = {}      # {person: the counts on the profile read in this run}
         self.doubts = {}        # {person: the mapsets that may explain a different count}
@@ -67,6 +68,7 @@ class Update:
         try:
             for step in steps:
                 self.attempt(step)
+            self.state['done']['everything'] = self.now
         except GiveUp as e:
             print(f'Stopped early, the next run goes on from here: {e}', flush=True)
         self.settle()
@@ -89,7 +91,8 @@ class Update:
         for item in items:
             (rest if last_read(item) else never).append(item)
         share = len(rest) / per_call / (days * DAY)
-        count = (int(self.now * share) - int(self.state['updated'] * share)) * per_call
+        since = self.state['updated'] or self.now
+        count = (int(self.now * share) - int(since * share)) * per_call
         late = sum(self.now - last_read(item) > days * DAY for item in rest)
         return never + sorted(rest, key=last_read)[:max(count, late)]
 
@@ -103,7 +106,7 @@ class Update:
             self.save()
         try:
             read(*args)
-        except Unreadable as e:
+        except (Unreadable, NotFound) as e:     # a read that expects "not found" handles it itself
             print(f'Not read: {e}', flush=True)
             self.failures += 1
             if self.failures >= FAILURES_TOLERATED:
@@ -111,6 +114,11 @@ class Update:
             return False
         self.failures = 0
         return True
+
+    def count_vanished(self):
+        self.vanished += 1
+        if self.state['complete'] and self.vanished > VANISHED_TOLERATED:
+            raise GiveUp('too many people and maps are gone at once')
 
     # ---- What changed ----
 
@@ -147,6 +155,8 @@ class Update:
         try:
             answer = self.osu.mapset(sid)
         except NotFound:
+            if known:
+                self.count_vanished()
             answer = {'status': None}
         if answer['status'] not in COUNTED:
             self.sets.pop(sid, None)
@@ -362,15 +372,20 @@ class Update:
         known = self.people[uid]
         try:
             answer = self.osu.profile(uid)
-        except NotFound:        # what osu! last said about them only gets older; the name stays
+        except NotFound:
+            if known['read'] and not known['gone']:
+                self.count_vanished()
+            # What osu! last said about them only gets older; the name stays.
             known.update(gone=True, read=self.now, extra={}, subs=0)
             theirs = [sid for sids in self.held.get(uid, {}).values() for sid in sids]
             if not known['name'] and theirs:
                 self.look_at(theirs[0])     # its page still names them
             return
-        known.update(name=answer['username'], named=self.now, read=self.now, gone=False,
-                     subs=answer.get('mapping_follower_count') or 0)
-        self.profiles[uid] = {kind: answer.get(field) or 0 for kind, field in PROFILE_COUNTS.items()}
+        counts = {kind: answer.get(field) for kind, field in {**PROFILE_COUNTS, 'subs': 'mapping_follower_count'}.items()}
+        if None in counts.values():
+            raise Unreadable('profiles: a counter is missing')      # not the same as 0
+        known.update(name=answer['username'], named=self.now, read=self.now, gone=False, subs=counts.pop('subs'))
+        self.profiles[uid] = counts
 
     def differences(self):
         """{person: {kind: how many more their profile counts}} for the profiles of this run."""

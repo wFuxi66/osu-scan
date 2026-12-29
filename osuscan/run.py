@@ -17,6 +17,7 @@ PATIENCE = 120              # seconds for one read, waits included
 UPDATE_MINUTES = 20         # an update takes about one; this is after a long silence
 FIRST_READ_MINUTES = 300    # GitHub stops a job after 360
 COPY_EVERY = 20 * 3600      # how often the state itself is published, as its own backup
+SILENT_TOO_LONG = 6 * 3600  # an outage this long, or a refused key, is worth an e-mail from GitHub
 WRONG_IF_UNDER = 0.9        # share of the profiles read that must agree with our counts
 
 
@@ -36,9 +37,10 @@ def load_state(store, manifest):
     other = os.environ.get('SEED_NS')
     if other:
         theirs = connect(other)
-        if copy := read_manifest(theirs):
+        copy = read_manifest(theirs)
+        if copy and (state := states.parse(read_file(theirs, 'state', copy['files']['state'], timeout=180))):
             print(f'Starting from the state of {other}.', flush=True)
-            return states.parse(read_file(theirs, 'state', copy['files']['state'], timeout=180))
+            return state
     return seed.from_old_data(getattr(store, 'get_old', lambda path: None))
 
 
@@ -88,6 +90,9 @@ def update():
         print('The first read is not over. The site keeps the last good data; the next run goes on.', flush=True)
         return 0
     if not share(state, store, manifest, accept=os.environ.get('ACCEPT') == 'true'):
+        return 1
+    if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
+        print(f'::error::No update got to its end for {silent / 3600:.0f} hours.', flush=True)
         return 1
     if work.compared >= 20 and work.agreed < WRONG_IF_UNDER * work.compared:
         print(f'::error::Only {work.agreed} of {work.compared} profiles agree with our counts.', flush=True)

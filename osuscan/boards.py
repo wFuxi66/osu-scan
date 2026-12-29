@@ -156,11 +156,12 @@ class Tally:
         return sorted(self.nominated, key=lambda uid: (-sum(self.nominated[uid].values()), uid))
 
     def duos_file(self):
-        """[places in the nominators file, places again, places in MODES, how many sets]."""
-        at = {uid: i for i, uid in enumerate(self.nominators())}
+        """[places in the last list, places again, places in MODES, how many sets, the ids]."""
+        ids = self.nominators()
+        at = {uid: i for i, uid in enumerate(ids)}
         duos = sorted(self.duos.items(), key=lambda d: (-d[1], d[0]))
         return [[at[a] for (a, _, _), _ in duos], [at[b] for (_, b, _), _ in duos],
-                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos]]
+                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos], ids]
 
     def everyone(self):
         """{board: [(figure, person)]} with no filter on, highest first, in the order the page uses."""

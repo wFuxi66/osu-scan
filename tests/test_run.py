@@ -134,12 +134,18 @@ class RunTests(RunCase):
             self.assertEqual(self.run_it(), 0, self.log)
         self.assert_true()
 
+    def test_an_unfinished_first_read_publishes_nothing_and_is_no_failure(self):
+        self.assertEqual(self.run_it(fail=lambda q: 503 if q.kind == 'user' else None), 0, self.log)
+        self.assertIsNone(self.world.firebase.get('dev'))
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assert_true()
+
     def test_boards_that_shrink_are_kept_back_until_someone_accepts_them(self):
         self.run_it()
         before = self.published()
         for bset in [s for s in self.world.sets.values() if s.status == 'ranked'][::2]:
             self.world.delete(bset.id)
-        with mock.patch('osuscan.update.MISSING_PER_PAGE', 1000):     # as if it had got through
+        with mock.patch.multiple('osuscan.update', MISSING_PER_PAGE=1000, VANISHED_TOLERATED=1000):     # as if it had got through
             self.world.sleep(40 * 86400)
             code = self.run_it()
             self.assertEqual(code, 1, self.log)
@@ -175,6 +181,16 @@ class RunTests(RunCase):
         self.assertEqual(self.run_it(), 1)
         self.assertIn('FIREBASE_NS', self.log)
         self.assertEqual(sum(self.world.counts.values()), 0)
+
+    def test_an_outage_is_reported_only_when_it_lasts(self):
+        self.run_it()
+        codes = []
+        for _ in range(8):
+            self.world.advance(1)
+            codes.append(self.run_it(fail=lambda q: 503 if 'osu.ppy.sh' in q.url else None))
+        self.assertEqual((codes[0], codes[-1]), (0, 1), codes)
+        self.world.advance(1)
+        self.assertEqual(self.run_it(), 0, self.log)
 
     def test_a_long_silence_asked_by_osu_outlives_the_run(self):
         self.run_it()

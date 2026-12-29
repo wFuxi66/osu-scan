@@ -1,4 +1,5 @@
 """The four scans of the home page: right, quick, and honest about what they could not read."""
+import threading
 import time
 import unittest
 from collections import Counter
@@ -9,9 +10,11 @@ from helpers import Site, reveal, small
 from osuscan import published as published_module
 from osuscan.osu import SITE_PER_MINUTE, NotFound, Osu, Unreadable
 from osuscan.published import Published
-from osuscan.scan import SCANS, scan
+from osuscan import scan as scan_module
+from osuscan.scan import MOST_SINGLE_READS, SCANS, scan
 from osuscan.store import Firebase, StoreError, publish
 
+REAL_SLEEP = time.sleep
 NAMES = {'gd': 'guests', 'nominators': 'nominators', 'gd_hosts': 'hosts', 'bn': 'nominated'}
 
 
@@ -76,6 +79,27 @@ class ScanTests(Case):
                 self.assertLessEqual(self.asked, 5)
                 self.assertLess(self.took, 2)
 
+    def test_a_map_that_slips_between_two_pages_stays_in_the_result(self):
+        listed = [{'id': n, 'status': 'ranked'} for n in range(1, 120)]
+        pages = {0: listed[:100], 100: listed[101:]}
+        osu = mock.Mock(listing=lambda uid, kind, offset: pages[offset])
+        new, gone, complete = scan_module.changes(osu, 1, 'ranked', set(range(1, 119)), 119)
+        self.assertEqual((list(new), gone, complete), ([119], set(), True))
+
+    def test_says_when_a_list_or_a_new_map_could_not_be_read(self):
+        host = self.visible()[0]
+        self.world.new_set(host.id, status='ranked')
+        self.world.fail(lambda q: 500 if q.kind == 'listing' else None)
+        self.assertTrue(self.scan('gd', host.name)['truncated'])
+        self.world.fail(lambda q: 500 if q.kind == 'set' else None)
+        self.assertEqual(self.scan('nominators', host.name)['unread'], 1)
+        self.world.fail(None)
+        for _ in range(MOST_SINGLE_READS + 2):
+            self.world.new_set(host.id, status='ranked')
+        got = self.scan('nominators', host.name)
+        self.assertEqual(got['unread'], 3)
+        self.assertLess(self.asked, MOST_SINGLE_READS + 5)
+
     def test_not_found_and_not_readable_are_different_answers(self):
         with self.assertRaises(NotFound):
             self.scan('gd', 'nobody is called this')
@@ -120,6 +144,21 @@ class PublishedTests(Case):
             self.world.sleep(published_module.REFRESH_AFTER + 1)
             self.assertEqual(self.published.version('mappers'), first, 'the last good data stays up')
         self.world.fail(None)
+
+    def test_visitors_at_the_same_time_share_one_download(self):
+        with self.world.installed():
+            fresh = Published(self.store)
+            self.world.counts.clear()
+            real = published_module.read_file
+
+            def slow(*args):
+                REAL_SLEEP(0.05)
+                return real(*args)
+            with mock.patch.object(published_module, 'read_file', slow):
+                threads = [threading.Thread(target=fresh.gzipped, args=('mappers',)) for _ in range(8)]
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+        self.assertEqual(self.world.counts['firebase get'], 2, 'the manifest and the file')
 
     def test_nothing_published_yet_says_so(self):
         with self.world.installed(), self.assertRaises(StoreError):

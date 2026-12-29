@@ -73,7 +73,8 @@ def changes(osu, uid, listing, ours, count):
             theirs.update(s['id'] for s in page)
             new.update((s['id'], s) for s in page if s['id'] not in ours and s['status'] in COUNTED)
             if len(ours) + len(new) == count and not ours - theirs or len(page) < 100:
-                return new, ours - theirs, True
+                # A mapset can slip between two pages: only a list as long as the count shows who left.
+                return new, ours - theirs if len(theirs) >= count else set(), True
             if len(ours) + len(new) == count and count > len(theirs):
                 return new, set(), True         # newest first: the new ones explain the count
             offset += len(page)
