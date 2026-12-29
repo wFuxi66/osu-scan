@@ -171,6 +171,8 @@ def data_unavailable(error):
 
 @app.errorhandler(429)
 def too_many(error):
+    if request.endpoint == 'results_view':      # someone opened a link: a page, not JSON
+        return render_template('results.html', unreadable=True), 429
     return jsonify(error='Too many requests from your network. Try again in a few minutes.'), 429
 
 

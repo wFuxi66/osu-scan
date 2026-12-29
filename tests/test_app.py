@@ -265,8 +265,10 @@ class ScanTests(WebCase):
             site.published.current()
             with mock.patch.object(site, 'run_scan', side_effect=NotFound('x')) as scans:
                 for uid in uids:
-                    self.client.get(f'/results_view/gd-{uid}')
+                    last = self.client.get(f'/results_view/gd-{uid}')
         self.assertLessEqual(scans.call_count, 10)
+        self.assertEqual((last.status_code, last.mimetype), (429, 'text/html'))
+        self.assertIn('Reload this page in a minute', last.get_data(as_text=True))
 
     def test_addresses_that_are_no_result(self):
         for address in ('a2b9c1d0-1111-2222-3333-444455556666', 'gd-', 'gd-x', 'other-5', 'gd-99999999999', 'gd-²',
