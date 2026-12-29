@@ -70,9 +70,10 @@ class BrowserTests(WebCase):
                 cases.append(['duos', mode, group, True, False, {','.join([*(str(ids[p]) for p in people), truth.ORDER[m]]): n
                               for *people, m, n in zip(*columns) if n and truth.ORDER[m] in fits}])
         pages = {b: json.loads(re.search(r'id="page">(.*?)</script>', self.ask(f'/leaderboard?board={b}').text, re.S)[1]) for b in BOARDS}
+        years = json.loads(re.search(r'id="page">(.*?)</script>', self.ask('/years').text, re.S)[1])
         answers = {address: self.ask(address).get_json()
-                   for address in [*pages['mappers']['files'].values(), *(f'/api/host_guests/{h}' for h in hosts)]}
+                   for address in [*pages['mappers']['files'].values(), years['files']['2010'], *(f'/api/host_guests/{h}' for h in hosts)]}
         here = os.path.dirname(os.path.abspath(__file__))
         ran = subprocess.run(['node', os.path.join(here, 'browser.js')], capture_output=True, encoding='utf-8', timeout=60,
-                             input=json.dumps({'pages': pages, 'answers': answers, 'hosts': hosts, 'cases': cases}))
+                             input=json.dumps({'pages': pages, 'yearsPage': years, 'answers': answers, 'hosts': hosts, 'cases': cases}))
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)

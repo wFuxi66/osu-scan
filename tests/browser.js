@@ -6,8 +6,8 @@ const path = require('path');
 const test = require('node:test');
 const vm = require('vm');
 
-const { pages, answers, hosts, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const SCRIPTS = ['people', 'stage', 'boards'].map(name => path.join(__dirname, '..', 'static', `${name}.js`));
+const { pages, yearsPage, answers, hosts, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const SCRIPTS = ['people', 'stage', 'boards', 'years'].map(name => path.join(__dirname, '..', 'static', `${name}.js`));
 
 function element() {
     const heard = {};
@@ -18,11 +18,11 @@ function element() {
 }
 
 // `lost` and `slow` match the addresses that fail and the ones that wait for `arrive`. Both can change on the way.
-// `body` makes what the copy of the files sends.
-async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body } = {}) {
+// `body` makes what the copy of the files sends. With `years`, what the server writes into that page, it is that page.
+async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body, years } = {}) {
     const elements = {}, $ = id => elements[id] ??= element(), waiting = [];
     const page = { $, lost, slow, asked: [], address: search };
-    $('page').textContent = JSON.stringify(pages[new URLSearchParams(search).get('board') || 'mappers']);
+    $('page').textContent = JSON.stringify(years || pages[new URLSearchParams(search).get('board') || 'mappers']);
     const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
         location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
         matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener() { }, scrollTo() { },
@@ -40,7 +40,7 @@ async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body }
     page.click = (row, k) => { $(row).fire('click', { target: { closest: () => ({ dataset: { k: String(k) } }) } }); return page.settle(); };
     page.arrive = (which = /./) => { for (const [address, done] of waiting) if (which.test(address)) done(); return page.settle(); };
     page.rows = () => Array.from(page.run('Stage.rows'), r => [[r.id, r.id2, r.id3, r.mode].filter(Boolean).join(), r.v]);
-    for (const file of SCRIPTS) vm.runInContext(fs.readFileSync(file, 'utf8'), window, { filename: file });
+    for (const file of SCRIPTS.filter(file => !file.endsWith(years ? 'boards.js' : 'years.js'))) vm.runInContext(fs.readFileSync(file, 'utf8'), window, { filename: file });
     await page.settle();
     return page;
 }
@@ -162,4 +162,11 @@ test('a dialog closes on a click around it, not on its own edge', async () => {
     Object.assign(dialog, { close: () => closed++, closest: () => null, getBoundingClientRect: () => ({ left: 50, top: 50, right: 350, bottom: 350 }) });
     const click = x => { dialog.fire('pointerdown', { clientX: x, clientY: 200 }); dialog.fire('click', { target: dialog }); return closed; };
     assert.deepStrictEqual([click(60), click(20)], [0, 1]);
+});
+
+test('in January, a year that has a file and cannot be read is not called empty', async () => {
+    const { files } = yearsPage, last = Math.max(...Object.keys(files));
+    const says = async address => (await open(`?year=${last}`, { lost: /year/, years: { files: { ...files, [last]: address }, featured: last - 1 } })).$('said').innerHTML;
+    assert.strictEqual(await says(`/data/year/${last}.0123.json`), 'This board could not be loaded.');
+    assert.strictEqual(await says(`/data/year/${last}`), `Nobody yet in ${last}.`);
 });

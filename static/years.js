@@ -25,8 +25,8 @@ function render() {
     history.replaceState(null, '', `${location.pathname}?${p}`);
 
     if (d === 'loading' || !d) return Stage.message('Loading the year…');
-    // Through January the new year can still be without its first update.
-    if (d === 'failed') return Stage.message(year > PAGE.featured ? `Nobody yet in ${year}.` : 'This board could not be loaded.', button('retry', 'Try again'));
+    // Through January the new year can still be without its first update, and its file without a version.
+    if (d === 'failed') return Stage.message(year > PAGE.featured && !PAGE.files[year].endsWith('.json') ? `Nobody yet in ${year}.` : 'This board could not be loaded.', button('retry', 'Try again'));
     const rows = rankAll(rowsOf(d, board));
     const others = Object.keys(BOARDS).filter(b => b !== board).map(b => [BOARDS[b][1], rowsOf(d, b)]);
     Stage.show(matching(rows, query), {
