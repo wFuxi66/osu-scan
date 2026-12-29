@@ -290,6 +290,18 @@ class RunTests(RunCase):
         self.world.advance(1)
         self.assertEqual(self.run_it(), 0, self.log)
 
+    def test_profiles_that_stay_unreadable_are_reported_and_hold_nothing_back(self):
+        self.run_it()
+        codes = []
+        for _ in range(10):
+            self.world.advance(1)
+            codes.append(self.run_it(fail=lambda q: 500 if q.kind == 'user' else None))
+        self.assertEqual((codes[0], codes[-1]), (0, 1), codes)
+        self.assertIn('No profile could be read', self.log)
+        self.assertGreater(self.world.firebase.get('dev/v2/manifest')['updated'], self.world._t - 3600)
+        self.world.advance(1)
+        self.assertEqual(self.run_it(), 0, self.log)
+
     def test_a_long_silence_asked_by_osu_outlives_the_run(self):
         self.run_it()
         self.world.advance(1)

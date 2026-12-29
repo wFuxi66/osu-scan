@@ -107,6 +107,9 @@ def update():
         print(f'::error::Only {work.agreed} of {work.compared} profiles agree with our counts.', flush=True)
         if not manifest and not accept:     # there are no totals to compare with yet, this is the only check
             return 1
+    if (blind := state['updated'] - max(p['read'] for p in state['people'].values())) > SILENT_TOO_LONG:
+        print(f'::error::No profile could be read for {blind / 3600:.0f} hours.', flush=True)
+        wrong = True
     if not share(state, store, manifest, accept):
         return 1
     return 1 if stands_still(state, state['updated']) or wrong else 0
