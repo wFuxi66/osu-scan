@@ -25,7 +25,7 @@ TOP_PROFILES = 1000
 MIXED_PER_RUN = 2           # until all sets of several modes were read once, which takes weeks
 BUSY_PAGES_PER_DAY = 120    # the pages whose plays move most, read every day
 MISSING_TOLERATED = 25      # maps osu! counts and we lack before a first read is not trusted
-MISSING_PER_PAGE = 10       # more than this gone from one page is a broken search, not removals
+MISSING_PER_PAGE = 10       # more than this gone from one page is a broken search, unless their own pages explain it
 FAILURES_TOLERATED = 5      # in a row, before the run stops asking
 VANISHED_TOLERATED = 25     # people and maps gone in one run; more is osu! in trouble, or the next run's turn
 SAVE_EVERY = 300            # seconds, so that a killed run loses little
@@ -53,6 +53,7 @@ class Update:
         self.failures = self.vanished = 0
         self.queue = dict.fromkeys(state['check'])      # a set that keeps its order
         self.broken = set()     # mapsets osu! could not show in this run
+        self.refused = False    # whether a page of the search missed too many maps in this run
         self.profiles = {}      # {person: the counts on the profile read in this run}
         self.doubts = {}        # {person: the mapsets that may explain a different count}
         self.explained = {}     # {person: the differences whose mapsets were compared in this run}
@@ -176,7 +177,8 @@ class Update:
         for user in answer.get('related_users') or []:
             self.learn_name(user)
         self.sets[sid] = record(answer, known)
-        if answer['status'] in BOARDS and (known is None or 'hidden' in known):
+        taken_down = (answer.get('availability') or {}).get('more_information')
+        if answer['status'] in BOARDS and (known is None or 'hidden' in known or taken_down):
             # Hidden from the search until a search page shows it.
             self.sets[sid]['hidden'] = self.now
 
@@ -218,6 +220,10 @@ class Update:
                    if [date, sid] > page[1] and (until is None or [date, sid] <= until)
                    and sid not in found and sid in self.sets and self.sets[sid]['ranked'] == date]
         if len(missing) > MISSING_PER_PAGE:
+            if not self.refused:        # one page a run: a broken search would ask for thousands
+                self.refused = True
+                for sid in missing[:MISSING_PER_PAGE]:      # those taken down are not missed next time
+                    self.look_at(sid)
             raise Unreadable(f'map pages: {len(missing)} maps are missing from one page')
 
         gained = 0

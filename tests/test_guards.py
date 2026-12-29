@@ -155,6 +155,22 @@ class UpdateTests(unittest.TestCase):
         self.assertLess(max(now - p['read'] for p in self.site.state()['people'].values()), 30 * 86400)
         self.assertEqual(now, self.site.state()['done']['everything'])
 
+    def test_many_maps_taken_down_from_one_page_do_not_freeze_it(self):
+        first = sorted((s['ranked'], sid) for sid, s in self.site.state()['sets'].items() if s['ranked'])[:25]
+        for _, sid in first:
+            self.world.take_down(sid)
+        self.site.wait(10 * 24, every=24)
+        now = self.site.state()
+        self.assertLess(now['updated'] - now['pages'][0][2], 7 * 86400)
+        self.assertLessEqual({sid for _, sid in first}, now['sets'].keys(), 'taken down still counts')
+
+    def test_a_search_broken_for_long_is_never_believed(self):
+        self.world.sleep(8 * 86400)
+        for _ in range(3):
+            work = self.site.update(1, fail=lambda q: 'partial' if q.kind == 'search' else None)
+            self.assertLess(work.osu.requests['mapsets'], 25)
+        self.assertLess(sum('hidden' in s for s in self.site.state()['sets'].values()), 10)
+
     def test_a_dead_search_is_not_a_good_update_and_costs_little(self):
         before = self.site.state()['done']['everything']
         self.world.sleep(8 * 86400)
