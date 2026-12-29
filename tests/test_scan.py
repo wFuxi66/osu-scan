@@ -153,6 +153,13 @@ class ScanTests(Case):
         self.assertEqual(got['unread'], 3)
         self.assertLess(self.asked, MOST_SINGLE_READS + 5)
 
+    def test_authors_that_cannot_be_read_are_not_a_missing_person(self):
+        host = self.visible()[0]
+        self.world.new_set(host.id, status='ranked')
+        for code in (500, 404):
+            self.world.fail(lambda q: code if q.kind == 'beatmaps' else None)
+            self.assertEqual(self.scan('gd', host.name)['unread'], 1, code)
+
     def test_not_found_and_not_readable_are_different_answers(self):
         with self.assertRaises(NotFound):
             self.scan('gd', 'nobody is called this')

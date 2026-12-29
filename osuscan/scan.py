@@ -107,7 +107,7 @@ def read_new(osu, answers, whom, names):
         try:
             for i in range(0, len(ids), IDS_PER_CALL):
                 owners.update((b['id'], b.get('owners')) for b in osu.beatmaps(ids[i:i + IDS_PER_CALL]))
-        except Unreadable:
+        except (Unreadable, NotFound):
             pass
         for s in answers.values():
             for b in s.get('beatmaps') or []:
