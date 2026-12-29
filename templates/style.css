@@ -684,12 +684,12 @@ button {
     background: #fff;
 }
 
-/* --c is set by Stage.draw(), so the list follows the slant of the picture. */
+/* Stage.bend() moves the rows along the slant of the picture: they are wide enough to pass the edge of the screen anyway. */
 .panel {
-    --x: var(--c, 0px);
+    --x: 0px;
     position: absolute;
     display: block;
-    width: calc(100% + 40px - var(--x));
+    width: calc(100% + 130px - var(--x));
     height: 70px;
     margin-left: var(--x);
     padding: 0;
@@ -705,11 +705,11 @@ button {
 }
 
 .panel:hover {
-    --x: calc(var(--c, 0px) - 8px);
+    --x: -8px;
 }
 
 .panel[aria-current=true] {
-    --x: calc(var(--c, 0px) - 26px);
+    --x: -26px;
 }
 
 .panel:focus-visible {
@@ -743,7 +743,7 @@ button {
     gap: 14px;
     align-items: center;
     height: 100%;
-    padding: 0 calc(var(--edge) + 44px) 0 16px;
+    padding: 0 calc(var(--edge) + 134px) 0 16px;
     transform: skewX(10deg);
 }
 

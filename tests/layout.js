@@ -87,6 +87,11 @@ function look() {
         if (!phone && (middle < list.top + list.height * .1 || middle > list.top + list.height * .9)) continue;      // fading out
         if (e.clientWidth < 76 && e.scrollWidth > e.clientWidth) found.add(`no room for the name: ${name(e)}`);
     }
+    for (const e of all('.panel .who')) {
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        if (Math.min(box(text).right, box(e).right) > box(e.parentNode.querySelector('.value')).left) found.add(`runs into the figure: ${name(e)}`);
+    }
     if (all('.panel .bg').some(e => getComputedStyle(e, '::after').content !== 'none')) found.add('a layer over the picture of a row: Edge shows a light line around it');
     // Drawn past its left edge, a row loses its slant and its round corners.
     if (!phone) for (const e of all('.panel')) if (box(e).left < list.left && box(e).bottom > list.top && box(e).top < list.bottom) found.add(`cut off by the list: ${name(e)}`);

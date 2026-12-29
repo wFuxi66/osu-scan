@@ -13,7 +13,7 @@ function element() {
     const heard = {};
     return { style: { setProperty() { } }, dataset: {}, classList: { add() { }, contains: () => false }, children: [], innerHTML: '', textContent: '', value: '',
         addEventListener: (type, use) => (heard[type] ??= []).push(use), fire: (type, event) => heard[type].forEach(use => use(event)),
-        querySelector: () => null, querySelectorAll: () => [], contains: () => false, getBoundingClientRect: () => ({ top: 0 }),
+        querySelector: what => what === '.value' ? element() : null, querySelectorAll: () => [], contains: () => false, getBoundingClientRect: () => ({ top: 0 }),
         getContext: () => ({ drawImage() { } }), append() { }, replaceChildren() { }, insertBefore() { }, setAttribute() { }, focus() { } };
 }
 

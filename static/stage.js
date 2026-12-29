@@ -153,7 +153,22 @@ const Stage = {
             track.insertBefore(p, [...track.children].find(c => c.dataset.i > i) || null);
             there.set(i, p);
         }
-        if (curve) for (const [i, p] of there) p.style.setProperty('--c', `${curve(i * row + row / 2 - offset).toFixed(1)}px`);
+        if (curve) for (const [i, p] of there) this.bend(p, curve, i * row - offset, height);
+    },
+    // Puts a row whose top is at `y` on the curve. Its figure moves back as much: those stay in one column.
+    // Given a timeline the browser moves both by itself as the list scrolls. Doing it here on every scroll made slow computers stutter.
+    bend(p, curve, y, height) {
+        const parts = [[p, x => `translateX(${x.toFixed(1)}px) skewX(-10deg)`], [p.querySelector('.value'), x => `translateX(${(-x).toFixed(1)}px)`]];
+        const at = top => curve(top + rowHeight() / 2), shape = [innerWidth, at(0), height].join();
+        const settled = p.shape === shape;
+        if (!settled) parts[1][0].style.marginLeft = `${Math.max(0, at(-rowHeight()))}px`;     // the furthest it moves back, or a long name runs into it
+        p.shape = shape;
+        if (!window.ViewTimeline) return parts.forEach(([e, move]) => e.style.transform = move(at(y)));
+        if (settled) return;
+        p.moves?.forEach(m => m.cancel());
+        // From just below the list to just above it, in steps short enough to look like the curve.
+        const tops = Array.from({ length: 17 }, (_, i) => height - i / 16 * (height + p.offsetHeight)), timeline = new ViewTimeline({ subject: p });
+        p.moves = parts.map(([e, move]) => e.animate({ transform: tops.map(top => move(at(top))) }, { timeline, fill: 'both' }));
     },
     panel(i) {
         const r = this.rows[i], p = document.createElement('button');
