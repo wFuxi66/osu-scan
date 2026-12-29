@@ -1,109 +1,62 @@
 {% extends "base.html" %}
+{% from "_scene.html" import scene %}
 {% set page = 'scan' %}
-{% set RANKED_AND_LOVED = 'ranked, qualified and loved' %}
-{# Loved sets are not nominated, so in those modes they are not part of what was read. #}
-{% set NOMINATED = 'ranked and qualified' %}
-{% set WORDING = {
-'Guest Difficulties for': ('Who guest-mapped for', 'difficulties', RANKED_AND_LOVED),
-'Guest Difficulties by': ('Whose sets were guest-mapped by', 'difficulties', RANKED_AND_LOVED),
-'Nominated for': ('Who nominated', 'nominations', NOMINATED),
-'Nominated by': ('Most nominated by', 'sets', NOMINATED),
-} %}
-{% set headline, unit, kinds = WORDING.get(title_prefix, (title_prefix or '', 'entries', 'counted')) %}
+{# title prefix: (headline, what a row counts, what was read). Loved sets are not nominated. #}
+{% set headline, unit, kinds = {
+'Guest Difficulties for': ('Who guest-mapped for', 'mapsets', 'ranked, qualified and loved'),
+'Guest Difficulties by': ('Whose sets were guest-mapped by', 'mapsets', 'ranked, qualified and loved'),
+'Nominated for': ('Who nominated', 'nominations', 'ranked and qualified'),
+'Nominated by': ('Most nominated by', 'mapsets', 'ranked and qualified'),
+}.get(title_prefix, (title_prefix or '', 'entries', 'counted')) %}
 
 {% block title %}{% if expired %}Results expired{% else %}{{ headline }} {{ username }}{% endif %} — osu!scan{% endblock %}
 
 {% block content %}
+{% call(part) scene('Find someone in this scan') %}
+{% if part == 'head' %}
 {% if expired %}
-<section class="page-head">
-    <h1 class="wide">These results have expired.</h1>
-    <p>Scan results are kept for a short while, then dropped. Running the scan again takes about
-        as long as it did the first time.</p>
-</section>
-<div class="actions">
-    <a class="btn-ghost" href="/">Run a new scan</a>
-</div>
-
+<h1>These results have expired</h1>
+<p class="sub">Scan results are kept for a short while. Running the scan again takes about as long as the first time.</p>
 {% else %}
-<section class="subject">
-    {% if user_id %}
-    <img src="https://a.ppy.sh/{{ user_id }}" alt="" width="66" height="66" onerror="this.remove()">
-    {% endif %}
-    <div>
-        <div class="label">{{ headline }}</div>
-        <h1 class="wide">{{ username }}</h1>
-    </div>
-</section>
-
-<div class="actions">
-    <a class="btn-ghost" href="/">Scan someone else</a>
-    <a class="btn-ghost" href="/leaderboard">Global leaderboards</a>
-</div>
-
+<h1>{{ headline }} {{ username }}</h1>
+<p class="sub">{{ leaderboard|length }} {{ 'person' if leaderboard|length == 1 else 'people' }}{% if sets_read %}, read
+    across {{ sets_read }} {{ kinds }} {{ 'set' if sets_read == 1 else 'sets' }}{% endif %}.</p>
+{% endif %}
+<div class="slant"><a href="/"><span>{{ 'Run a new scan' if expired else 'Scan someone else' }}</span></a></div>
 {% if listing_truncated %}
-{# The listing itself broke off, so we do not even know how many sets are missing. Printing
-   "read across N sets" underneath without saying so would pass a partial scan off as whole. #}
-<p class="alert">The osu! API stopped answering while listing {{ username }}'s sets, so this
-    scan did not see all of them. The names below are real, but some are missing — run the scan
-    again in a minute for the full picture.</p>
+<p class="notice">osu! stopped answering while listing {{ username }}’s sets, so some people are missing here. Run the
+    scan again in a minute for the full picture.</p>
 {% endif %}
-
 {% if unread_sets %}
-{# A total short of what it should be is worse than no total, so it never passes for whole. #}
-<p class="alert">{{ unread_sets }} {{ 'set' if unread_sets == 1 else 'sets' }} could not be
-    read — the osu! API kept refusing. Their {{ 'guest mappers' if title_prefix == 'Guest Difficulties for' else 'nominators' }} are missing from this list; running the scan
-    again picks up where this one stopped.</p>
+<p class="notice">{{ unread_sets }} {{ 'set' if unread_sets == 1 else 'sets' }} could not be read, so some people are
+    missing or count short here. Running the scan again picks up the rest.</p>
 {% endif %}
+{% endif %}
+{% endcall %}
+{% endblock %}
 
-{% if not leaderboard %}
-<div class="blank">
-    <p>Nothing to rank yet — no {{ unit }} came back for <strong>{{ username }}</strong>.</p>
-</div>
-{% else %}
-<p class="note" style="margin-top:26px">
-    {{ leaderboard|length }} {{ 'person' if leaderboard|length == 1 else 'people' }},
-    {{ leaderboard|sum(attribute='total_gds') }} {{ unit }} in total{% if sets_read %},
-    read across {{ sets_read }} {{ kinds }} {{ 'set' if sets_read == 1 else 'sets' }}{% endif %}.
-</p>
+{% block scripts %}
+<script>
+    {% include '_stage.js' %}
 
-<div class="list">
-    <div class="list-head">
-        <span>#</span>
-        <span></span>
-        <span>Mapper</span>
-        <span class="n">{{ unit|capitalize }}</span>
-    </div>
-    {% for entry in leaderboard %}
-    {% set gone = entry.mapper_name.startswith('User_') or entry.mapper_name.startswith('ID:') %}
-    {% set unknown = entry.mapper_name.startswith('Unknown_') %}
-    <div class="row {% if loop.index <= 3 %}top r{{ loop.index }}{% endif %}">
-        <span class="rank">{{ loop.index }}</span>
-        <span class="face">{{ '?' if gone or unknown else entry.mapper_name[:1]|upper }}{% if entry.mapper_id %}<img
-                src="https://a.ppy.sh/{{ entry.mapper_id }}" alt="" loading="lazy"
-                onerror="this.remove()">{% endif %}</span>
-        <span class="who">
-            {% if gone %}
-            <a class="gone">Restricted account</a>
-            {% elif unknown and entry.mapper_id %}
-            <a href="https://osu.ppy.sh/users/{{ entry.mapper_id }}" target="_blank"
-                rel="noopener">unknown mapper</a>
-            {% elif entry.mapper_id %}
-            <a href="https://osu.ppy.sh/users/{{ entry.mapper_id }}" target="_blank"
-                rel="noopener">{{ entry.mapper_name }}</a>
-            {% else %}
-            <a>{{ entry.mapper_name }}</a>
-            {% endif %}
-        </span>
-        <span class="n">
-            {{ entry.total_gds }}
-            {# Loved counts, as it does on the boards, but it is not ranked: say so under the total. #}
-            {% set sub = [(entry.loved_gds ~ ' loved') if entry.loved_gds else '',
-                          ('last ' ~ entry.last_gd_date) if entry.last_gd_date else '']|select|list %}
-            {% if sub %}<span class="sub">{{ sub|join(' · ') }}</span>{% endif %}
-        </span>
-    </div>
-    {% endfor %}
-</div>
-{% endif %}
-{% endif %}
+    const ART = {{ (art or {})|tojson }};
+    const ROWS = rankAll({{ (leaderboard or [])|tojson }}.map(e => ({
+        id: e.mapper_id, name: e.mapper_name || 'Unknown_0', v: e.total_gds, last: e.last_gd_date && `${e.last_gd_date}T00:00:00Z`, loved: e.loved_gds, art: ART[e.mapper_id],
+    })));
+    const EMPTY = {{ ('' if expired else 'Nothing to rank yet for ' ~ username ~ '.')|tojson }};
+
+    function show(query) {
+        Stage.show(matching(ROWS, query), {
+            unit: {{ unit|tojson }}, total: ROWS.length,
+            facts: r => [
+                ...(r.last ? [['last one', day(r.last, { month: 'short', year: 'numeric' })]] : []),
+                ...(r.loved ? [['of them loved', num(r.loved)]] : []),
+            ],
+            empty: query ? nobody(query) : esc(EMPTY),
+        });
+    }
+    show('');
+    document.querySelector('.filters').hidden = !ROWS.length;
+    $('q').oninput = e => show(e.target.value.trim().toLowerCase());
+</script>
 {% endblock %}

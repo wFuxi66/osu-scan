@@ -35,11 +35,11 @@ def extract_bn_info(user):
     
     # Also extract modes from history for former BNs who might have empty modesInfo
     if not modes:
-        history_modes = set()
+        history_modes = {}   # keeps the order, so a scan files the same set the same way every night
         for entry in user.get('history', []):
             mode = entry.get('mode', '')
             if mode and mode != 'none':
-                history_modes.add(mode)
+                history_modes[mode] = True
         modes = list(history_modes)
     
     return {

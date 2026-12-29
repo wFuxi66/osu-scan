@@ -26,6 +26,7 @@ class NominationIndexProducerTests(unittest.TestCase):
                 '100': [10, 20],
                 '101': [20],
             },
+            'pages': {},
         })
 
     def test_publish_scan_results_stores_index_separately_from_leaderboard(self):

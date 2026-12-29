@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "_scene.html" import scene %}
+{% set page = 'years' %}
+{% block title %}Year rankings — osu!scan{% endblock %}
+
+{% block content %}
+{% call(part) scene() %}
+{% if part == 'head' %}
+<h1 id="title">{{ featured }} in mapping</h1>
+<p class="sub"><span id="desc"></span> <button type="button" id="open-notes">How it counts</button></p>
+<div class="slant" role="tablist" id="tabs"></div>
+{% elif part == 'filters' %}
+<div class="seg on-mode" id="mode"></div>
+{% elif part == 'below' %}
+<nav class="timeline" id="years" aria-label="Year"></nav>
+{% endif %}
+{% endcall %}
+
+<dialog id="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">How a year counts</h2>
+    <p>A mapset belongs to the year it ranked in, UTC. Loved and qualified sets do not count here.</p>
+    <p>Guest difficulties count once per mapset, as on an osu! profile: three on the same set are one. Everyone on a
+        collab gets it, except the host of the set.</p>
+    <p>A nomination counts in the year its set ranked, not on the day it was given. The first year, 2007, is incomplete:
+        osu! rarely recorded nominators back then.</p>
+    <p>A set counts under one mode, and equal counts share a rank.</p>
+    <button class="btn" type="button" data-close>Close</button>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    {% include '_stage.js' %}
+
+    const FIRST = {{ first_year }}, LAST = {{ last_year }}, FEATURED = {{ featured }};
+    // [tab, unit, which of the two scans it comes from]
+    const BOARDS = { ranked: ['Mapsets ranked', 'mapsets', 0], gds: ['Guest difficulties', 'guest sets', 0], noms: ['Nominations', 'nominations', 1] };
+    const params = new URLSearchParams(location.search);
+    const linkedYear = Number(params.get('year'));
+    let year = linkedYear >= FIRST && linkedYear <= LAST ? linkedYear : FEATURED;
+    let board = BOARDS[params.get('board')] ? params.get('board') : 'ranked';
+    let mode = MODES.some(([k]) => k === params.get('mode')) ? params.get('mode') : 'all';
+    let query = '';
+    const loaded = {};              // year -> its data, 'loading' or 'failed'
+
+    const rowsOf = (data, b) => rankAll(data[b].map(m => ({
+        id: m.osu_id, name: m.username, art: m.map, v: mode === 'all' ? sumModes(m.by_mode) : m.by_mode[mode] || 0,
+    })).filter(r => r.v));
+
+    function summary(d) {
+        if (!d.last_scan[0]) return '';
+        const oldest = d.last_scan.filter(Boolean).sort((a, b) => stamp(a) - stamp(b))[0];
+        const over = stamp(oldest).getUTCFullYear() > year;
+        return `${num(d.total_sets)} mapsets ranked by ${num(d.ranked.length)} mappers${over ? '.' : ` so far, as of ${day(oldest)}.`}`;
+    }
+
+    function render() {
+        const d = loaded[year], [, unit, scan] = BOARDS[board];
+        $('title').textContent = `${year} in mapping`;
+        $('desc').textContent = d?.last_scan ? summary(d) : '';
+        redraw('tabs', tabs(Object.entries(BOARDS).map(([k, b]) => [k, b[0]]), board));
+        redraw('mode', choices(MODES, mode, modeIcon));
+        const p = new URLSearchParams({ year, board });
+        if (mode !== 'all') p.set('mode', mode);
+        history.replaceState(null, '', `${location.pathname}?${p}`);
+
+        if (d === 'loading' || !d) return Stage.message('Loading the year…');
+        // The scans stamp every year they publish, so a missing stamp is a failed read, or a
+        // new year that no scan has covered yet.
+        if (d === 'failed' || !d.last_scan[scan]) {
+            return Stage.message(`${year > FEATURED ? `Nobody yet in ${year}.` : 'This board could not be loaded.'} <button class="btn main" type="button" onclick="load()">Try again</button>`);
+        }
+        const boards = Object.fromEntries(Object.keys(BOARDS).map(b => [b, rowsOf(d, b)]));
+        Stage.show(matching(boards[board], query), {
+            unit, total: boards[board].length, where: ` in ${year}`,
+            facts: r => Object.keys(BOARDS).filter(b => b !== board).flatMap(b => {
+                const row = boards[b].find(x => x.id === r.id);
+                return row ? [[BOARDS[b][1], num(row.v), ordinal(row.rank)]] : [];
+            }),
+            empty: query ? nobody(query, mode) : `Nobody yet in ${year}.`,
+        });
+    }
+
+    function load() {
+        const y = year;
+        if (!loaded[y]?.last_scan?.every(Boolean)) {
+            loaded[y] = 'loading';
+            getJSON(`/api/year/${y}`).then(d => loaded[y] = d || 'failed', () => loaded[y] = 'failed')
+                .then(() => { if (y === year) render(); });
+        }
+        render();
+    }
+
+    $('years').innerHTML = Array.from({ length: LAST - FIRST + 1 }, (_, i) => LAST - i).map(y =>
+        `<button type="button" data-k="${y}"><span>${y}</span></button>`).join('');
+    function goTo(y) {
+        year = y;
+        for (const b of $('years').children) {
+            b.setAttribute('aria-pressed', String(Number(b.dataset.k) === y));
+            if (Number(b.dataset.k) === y) $('years').scrollLeft = b.offsetLeft - ($('years').clientWidth - b.offsetWidth) / 2;
+        }
+        load();
+    }
+    onPick('years', k => goTo(Number(k)));
+    onPick('tabs', k => { board = k; render(); });
+    onPick('mode', k => { mode = k; render(); });
+    $('q').oninput = e => { query = e.target.value.trim().toLowerCase(); render(); };
+    $('open-notes').onclick = () => $('notes').showModal();
+    goTo(year);
+</script>
+{% endblock %}

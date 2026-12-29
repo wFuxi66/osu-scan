@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 import os
+from datetime import datetime, timezone
 
 # Before importing anything that reads credentials: scan_logic copies OSU_CLIENT_ID into a
 # module constant at import time, so loading .env afterwards leaves it empty and every scan
@@ -149,9 +150,10 @@ def run_scan_job(job_id, username, mode, cancel_event):
             RESULTS_CACHE[job_id] = dict(payload, created_at=time.time())
             set_job(status='done', result_id=job_id)
             
-            # Also save to SCAN_CACHE for future requests
-            cache_key = f"{username.lower().strip()}:{mode}"
-            SCAN_CACHE[cache_key] = {'result': payload, 'created_at': time.time()}
+            # Kept for the next request, unless it came back short: scanning again must scan again.
+            if not payload['unread_sets'] and not payload['listing_truncated']:
+                cache_key = f"{username.lower().strip()}:{mode}"
+                SCAN_CACHE[cache_key] = {'result': payload, 'created_at': time.time()}
             
     except Exception as e:
         set_job(status='error', error=str(e))
@@ -242,6 +244,7 @@ def results_view(cache_id):
                            user_id=data.get('user_id'),
                            leaderboard=data['leaderboard'],
                            title_prefix=data['title_prefix'],
+                           art={e['mapper_id']: covers().get(str(e['mapper_id'])) for e in data['leaderboard']},
                            sets_read=data.get('sets_read'),
                            unread_sets=data.get('unread_sets'),
                            listing_truncated=data.get('listing_truncated'))
@@ -252,15 +255,23 @@ def results_view(cache_id):
 # Server-side cache for leaderboard data (avoids hitting Firebase on every request)
 LEADERBOARD_CACHE = {}
 LEADERBOARD_CACHE_TTL = 300  # 5 minutes
+MISSING_TTL = 30  # how soon to ask again for something Firebase did not return
 
 def get_leaderboard_data(path='leaderboard'):
     """Get leaderboard data with server-side caching."""
     now = time.time()
     entry = LEADERBOARD_CACHE.get(path)
-    if entry and entry['data'] is not None and (now - entry['fetched_at'] < LEADERBOARD_CACHE_TTL):
+    if entry and now < entry['expires_at']:
         return entry['data']
     data = global_scan.load_from_firebase(path)
-    LEADERBOARD_CACHE[path] = {'data': data, 'fetched_at': now}
+    ttl = LEADERBOARD_CACHE_TTL
+    if data is None:
+        # A failed read and an absent path look the same from here. Either way the last good
+        # copy beats a blank board, and asking on every request would tie up the server.
+        entry = LEADERBOARD_CACHE.get(path)      # another request may have read it meanwhile
+        data = entry['data'] if entry else None
+        ttl = MISSING_TTL
+    LEADERBOARD_CACHE[path] = {'data': data, 'expires_at': now + ttl}
     return data
 
 @app.route('/leaderboard')
@@ -322,13 +333,13 @@ def leaderboard_data():
 # compress once and reuse.
 GZIP_CACHE = {}
 
-def gzipped_json(payload, cache_key):
+def gzipped_json(payload, cache_key, version=None):
     """JSON response, gzipped when the caller accepts it.
 
     Serialising megabytes per request would dwarf the work of serving them, so both the
     encoded and the compressed body are kept until the scan behind them changes.
     """
-    version = (payload or {}).get('last_scan')
+    version = version or (payload or {}).get('last_scan')
     cached = GZIP_CACHE.get(cache_key)
     if not cached or cached['version'] != version:
         body = json.dumps(payload, separators=(',', ':')).encode()
@@ -351,6 +362,13 @@ def gzipped_json(payload, cache_key):
 def mappers_data():
     """Returns the global mapper playcount leaderboard. Client handles filtering/pagination."""
     return gzipped_json(get_leaderboard_data(next_path('mappers')), 'mappers')
+
+
+@app.route('/api/art')
+@limiter.exempt
+def mapper_art():
+    """{mapper id: [set id, title, artist]}: the cover shown behind each mapper."""
+    return gzipped_json(get_leaderboard_data(next_path('mapper_art')), 'art')
 
 
 # The ids on the published ladder, rebuilt when a new scan lands. Every shard read is cached
@@ -377,6 +395,97 @@ def host_guests(host_id):
     response = jsonify({'host_id': host_id, 'last_scan': shard.get('last_scan'),
                         'guests': shard.get('guests') or {}})
     response.headers['Cache-Control'] = f'public, max-age={LEADERBOARD_CACHE_TTL}'
+    return response
+
+def covers():
+    return (get_leaderboard_data(next_path('mapper_art')) or {}).get('maps') or {}
+
+
+def featured_year():
+    """The year the site opens on: through January, the one that just ended."""
+    now = datetime.now(timezone.utc)
+    return now.year - 1 if now.month == 1 else now.year
+
+
+def person(row, value, art=None):
+    return {'id': row['osu_id'], 'name': row['username'], 'v': value, 'art': row.get('map') or art}
+
+
+def home_payload(year, mapped, nominated, ladder, nominators, art):
+    """The few names the home page shows, so that it need not download whole boards."""
+    def top(rows):
+        return [person(r, sum(r['by_mode'].values())) for r in (rows or [])[:5]]
+
+    mappers, bns, duos = (ladder.get('mappers') or [], nominators.get('top_bns') or [],
+                          nominators.get('duos') or [])
+    all_time = []
+    for board, value in [
+            ('mappers', lambda m: m.get('playcount') or 0),
+            ('sets', lambda m: sum(m.get(f'profile_{k}_sets') or 0 for k in ('ranked', 'loved', 'guest'))),
+            ('favs', lambda m: m.get('own_favs') or 0),
+            ('subs', lambda m: m.get('profile_mapping_subs') or 0)]:
+        best = max(mappers, key=value, default=None)
+        if best and value(best):
+            all_time.append({'board': board, **person(best, value(best), art.get(str(best['osu_id'])))})
+    if bns:
+        all_time.append({'board': 'bns', **person(bns[0], bns[0]['total'], art.get(str(bns[0]['osu_id'])))})
+    if duos:
+        d, maps = duos[0], {b['osu_id']: b.get('map') for b in bns}
+        all_time.append({'board': 'duos', 'id': d['bn1_id'], 'name1': d['bn1_name'], 'id2': d['bn2_id'],
+                         'name2': d['bn2_name'], 'v': d['count'],
+                         # The second of the pair: the first is often the top nominator again.
+                         'art': maps.get(d['bn2_id']) or maps.get(d['bn1_id'])})
+    stamps = [s['last_scan'] for s in (mapped, nominated) if s.get('last_scan')]
+    return {'year': year, 'over': bool(stamps) and min(stamps)[:4] > str(year),
+            'boards': {'ranked': top(mapped.get('ranked')), 'gds': top(mapped.get('gds')),
+                       'noms': top(nominated.get('noms'))},
+            'all_time': all_time}
+
+
+@app.route('/api/home')
+@limiter.exempt
+def home_data():
+    year = featured_year()
+    parts = [get_leaderboard_data(next_path(p)) or {} for p in
+             (f'mapper_years/years/{year}', f'bn_years/years/{year}', 'mappers', 'leaderboard')]
+    version = [year, bool(covers()), *(p.get(k) for p in parts for k in ('last_scan', 'published'))]
+    cached = GZIP_CACHE.get('home')
+    payload = (json.loads(cached['raw']) if cached and cached['version'] == version
+               else home_payload(year, *parts, covers()))
+    response = gzipped_json(payload, 'home', version=version)
+    if not all(parts):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route('/years')
+def years():
+    return render_template('years.html', first_year=global_scan.FIRST_YEAR,
+                           last_year=datetime.now(timezone.utc).year, featured=featured_year())
+
+
+@app.route('/api/year/<int:year>')
+@limiter.exempt
+def year_data(year):
+    """One calendar year: mapsets ranked, sets guested on and nominations."""
+    # Bounded, because every path read is kept in the server-side cache.
+    if not global_scan.FIRST_YEAR <= year <= datetime.now(timezone.utc).year:
+        return jsonify({'error': 'No such year'}), 404
+    mapped = get_leaderboard_data(next_path(f'mapper_years/years/{year}')) or {}
+    nominated = get_leaderboard_data(next_path(f'bn_years/years/{year}')) or {}
+    if not mapped and not nominated:
+        return gzipped_json(None, f'year:{year}')
+    response = gzipped_json({
+        # Two scans feed this, so both stamps make the version the gzip cache compares.
+        'last_scan': [mapped.get('last_scan'), nominated.get('last_scan')],
+        'total_sets': mapped.get('total_sets') or 0,
+        'ranked': mapped.get('ranked') or [],
+        'gds': mapped.get('gds') or [],
+        'noms': nominated.get('noms') or [],
+    }, f'year:{year}', version=[d.get(k) for d in (mapped, nominated) for k in ('last_scan', 'published')])
+    if not mapped or not nominated:
+        # The scans publish every year, empty or not, so a missing half is a failed read.
+        response.headers['Cache-Control'] = 'no-store'
     return response
 
 # The scans run in GitHub Actions ("Site Scan"), which is where they belong: hours of API

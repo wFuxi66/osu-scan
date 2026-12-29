@@ -16,6 +16,14 @@ TOKEN_URL = 'https://osu.ppy.sh/oauth/token'
 # under an older name. Anything unfinished - pending, wip, graveyard - is not a credit and
 # never enters a count, whichever endpoint hands it over.
 COUNTED_STATUSES = ('ranked', 'approved', 'qualified', 'loved')
+
+
+def counted_diffs(bset):
+    """The difficulties osu! counts: a loved set can also hold ones left in the graveyard."""
+    return [b for b in bset.get('beatmaps') or []
+            if (b.get('status') or bset.get('status')) not in ('graveyard', 'wip', 'pending')]
+
+
 SETTLED_STATUSES = ('ranked', 'approved', 'loved')
 # Loved sets are voted in by the Loved Project, not nominated: they have no nominators to
 # find, and counting them would put sets in the denominator that can never be in the total.
@@ -361,7 +369,7 @@ def process_set(bset, host_id, token=None):
     # We only want to count a mapper ONCE per set.
     seen_mappers_in_set = set()
 
-    for beatmap in beats:
+    for beatmap in counted_diffs({**bset, 'beatmaps': beats}):
         owners = beatmap.get('owners') or []
         
         if owners:

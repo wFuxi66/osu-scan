@@ -1,42 +1,16 @@
 name: Site Scan
 
-# Fills the `preprod/` Firebase prefix, which is what the live site reads - the name is
-# historical, from when this prefix was a rehearsal the /next preview pointed at. The
-# unprefixed `leaderboard` and `mappers` paths are empty and nothing serves them.
+# Fills the Firebase prefix the site reads: `preprod/` from main (the name is historical),
+# `dev/` from any other branch.
 #
-# Both scans run every night. The mapper scan used to run twice a week, on the grounds that
-# a daily re-crawl of all ~60k mapsets only finds the ~30 sets that ranked that day, for
-# playcount shifts too small to reorder a ladder whose top entries have millions of plays.
-# That part is still true, and it is not what the schedule is for.
-#
-# The profile pass is. It is budgeted at 90 minutes and gets through ~1700 mappers of the
-# ~8400, against ~4200 that fall due each run, so twice a week it never caught up: the
-# 2026-09-14 run still had 2449 mappers whose official counts had never been read at all.
-# Nightly gives it ~12k readings a week against a ladder of 8400, which is the first figure
-# that clears the backlog rather than treading water. The mapping-subscriber board rides
-# entirely on that pass, so its freshness is the pass's freshness.
-#
-# Not one longer run instead: the cache is only written once the pass finishes, so a runner
-# killed near the 6 hour ceiling loses the whole thing. Seven 90-minute passes each written
-# down beat two 240-minute gambles.
-#
-# Frequency is not what caused the 2026-09-11 throttling - the rate was, and OSU_RATE_PER_MIN
-# below fixed it. That rate is per minute and shared by every thread, so it is untouched by
-# how many nights a week the scan runs. Two full mapper scans inside seven hours on
-# 2026-09-14 drew no 429 at all, which is a heavier day than this schedule can produce.
-#
-# The second cron below is the catch-up. A board that has just gained a profile field starts
-# empty and fills at the pass's ~1250 mappers a run, so nightly alone takes a week to light
-# it up - the mapping-subscriber board landed on 2026-09-15 with 1259 of 8399 mappers on it.
-# Every three hours clears that in a day. It is not a temporary line to be reverted by hand:
-# the "Decide which scans this run does" step below turns it off again the moment no mapper
-# is missing a figure, so it only ever fires while there is a backlog, and the next new
-# profile field gets the same head start for free.
+# Both scans run once a day at 00:00 UTC. Each run re-reads the profiles whose counts moved and
+# a quarter of the others, so a subscriber figure is about four days old at most. The other times
+# are a catch-up that only runs while mappers are still missing a subscriber figure, which is what a
+# newly added profile field looks like until every profile has been read once.
 on:
   schedule:
     - cron: '0 0 * * *'
-    # Catch-up; skipped when there is no backlog. Off the midnight mark, which the nightly
-    # run above already owns - two crons matching one minute would fire two runs.
+    # Catch-up; skipped when there is no backlog.
     - cron: '0 3,6,9,12,15,18,21 * * *'
   workflow_dispatch:
     inputs:
@@ -59,6 +33,9 @@ jobs:
     concurrency:
       group: preprod-scan
       cancel-in-progress: false
+      # By default a newer run takes the place of one already waiting, and the nightly - the
+      # only run that reads nominations - would be the one to go.
+      queue: max
 
     env:
       PYTHONUNBUFFERED: "1"
@@ -71,7 +48,8 @@ jobs:
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
       FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
-      FIREBASE_NS: preprod
+      # main fills the live prefix. Every other branch shares `dev`, which the live site never reads.
+      FIREBASE_NS: ${{ github.ref_name == 'main' && 'preprod' || 'dev' }}
       # Its own checkpoint and cache, so a preprod run never resumes from the monthly one
       # or inherits its cached owners.
       MAPPER_SCAN_STATE: preprod_scan_state.pickle
@@ -119,7 +97,7 @@ jobs:
           else
             missing=$(curl -s --compressed --max-time 120 \
               https://osu-scan.onrender.com/api/mappers_data \
-              | python3 -c "import json,sys; rows = json.load(sys.stdin).get('mappers') or []; print(sum(1 for r in rows if 'profile_mapping_subs' not in r))" 2>/dev/null) || missing=""
+              | python3 -c "import json,sys; rows = json.load(sys.stdin).get('mappers') or []; print(sum(1 for r in rows if 'profile_mapping_subs' not in r and not r.get('no_profile')))" 2>/dev/null) || missing=""
             # Anything that is not a plain count - an error page, a timeout, an empty body -
             # reads as no backlog, so a bad check costs a skipped catch-up, never a crawl.
             case "$missing" in ''|*[!0-9]*) missing=0 ;; esac
@@ -129,6 +107,23 @@ jobs:
           echo "Mapper scan: $mappers. BN scan: $bn."
           echo "mappers=$mappers" >> "$GITHUB_OUTPUT"
           echo "bn=$bn" >> "$GITHUB_OUTPUT"
+
+      # A scan writes over the previous one, so what is live now is kept first. To put one back:
+      # download it from the run's page and run `python backup.py restore <file>`.
+      - name: Back up the published data
+        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
+        continue-on-error: true
+        run: python backup.py save backup.json.gz
+
+      - name: Keep the backup
+        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-before-${{ github.run_id }}
+          path: backup.json.gz
+          retention-days: 30
+          if-no-files-found: ignore
 
       # The mapper scan checkpoints as it goes; carrying that file between runs means a
       # killed runner or a rate-limit wall resumes instead of starting ~60k mapsets over.
@@ -174,6 +169,10 @@ jobs:
       - name: Run BN scan
         if: ${{ steps.plan.outputs.bn == 'yes' }}
         run: python run_scan.py bn
+
+      - name: Compare the published figures with osu!
+        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
+        run: python check_accuracy.py
 
       # GitHub disables a scheduled workflow after 60 days of repository inactivity, and
       # this is the only scheduled one: the site would simply stop updating, with nothing to

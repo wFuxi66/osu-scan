@@ -1,767 +1,285 @@
 {% extends "base.html" %}
+{% from "_scene.html" import scene %}
 {% set page = 'boards' %}
 {% block title %}Leaderboards — osu!scan{% endblock %}
 
 {% block content %}
-<section class="page-head">
-    <h1 class="wide" id="head-title">Leaderboards</h1>
-    <p id="head-desc"></p>
-    <div class="stats" id="stats"></div>
-</section>
+{% call(part) scene() %}
+{% if part == 'head' %}
+<h1 id="title">Leaderboards</h1>
+<p class="sub"><span id="desc"></span> <button type="button" id="open-notes">How it counts</button><span id="leave-out" hidden>
+        · <button type="button" id="open-leave-out"></button></span></p>
+<div class="slant" role="tablist" id="tabs"></div>
+{% elif part == 'filters' %}
+<div class="seg toggle" id="loved"></div>
+<div class="seg on-mode" id="mode"></div>
+<div class="seg" id="scope"></div>
+{% endif %}
+{% endcall %}
 
-<div class="tabs" role="tablist" id="tabs"></div>
+<dialog id="notes" aria-labelledby="notes-title">
+    <h2 id="notes-title"></h2>
+    <div id="notes-body"></div>
+    <button class="btn" type="button" data-close>Close</button>
+</dialog>
 
-<div class="controls" style="padding-top:18px">
-    <div class="control" id="scope-control">
-        <label for="scope-seg">Counting</label>
-        <div class="seg" id="scope-seg"></div>
-    </div>
-    <div class="control" id="mode-control">
-        <label for="mode-seg">Mode</label>
-        <div class="seg on-mode" id="mode-seg"></div>
-    </div>
-    <div class="control" id="loved-control">
-        <label for="loved-seg">Loved maps</label>
-        <div class="seg" id="loved-seg"></div>
-    </div>
-    <div class="search">
-        <input type="text" id="q" autocomplete="off" spellcheck="false" aria-label="Find someone">
-        <button class="clear" type="button" id="q-clear" aria-label="Clear the search" hidden>&times;</button>
-    </div>
-</div>
-
-<form class="exclude" id="exclude" autocomplete="off" hidden>
-    <label for="exclude-in">Leave out a host</label>
-    <span class="chips" id="exclude-chips"></span>
-    <input type="text" id="exclude-in" list="exclude-hosts" spellcheck="false"
-        placeholder="Type a host’s name">
-    <datalist id="exclude-hosts"></datalist>
-    <p class="exclude-msg" id="exclude-msg" role="status"></p>
-</form>
-
-<div id="podium-slot"></div>
-
-<div class="list" id="list">
-    <div class="list-head">
-        <span id="col-rank">#</span>
-        <span></span>
-        <span id="col-who">Mapper</span>
-        <span class="n" id="col-n">Total</span>
-    </div>
-    <div id="rows"></div>
-</div>
-
-<div class="pager" id="pager"></div>
-
-<div class="legend" id="legend">
-    <span><i class="mode-icon osu"></i>osu!</span>
-    <span><i class="mode-icon taiko"></i>Taiko</span>
-    <span><i class="mode-icon catch"></i>Catch</span>
-    <span><i class="mode-icon mania"></i>Mania</span>
-</div>
-
-<details class="note">
-    <summary id="note-summary">How this leaderboard counts</summary>
-    <div id="note-body"></div>
-</details>
+<dialog id="leave-out-dialog" aria-labelledby="leave-out-title">
+    <h2 id="leave-out-title">Leave out a host</h2>
+    <p>Takes every guest difficulty made on that host’s sets out of the board, so you can see who stands without them.</p>
+    <div class="chips" id="chips"></div>
+    <form class="row" id="leave-out-form" autocomplete="off">
+        <input type="text" id="host" list="hosts" spellcheck="false" aria-label="Host’s name" placeholder="Type a host’s name">
+        <datalist id="hosts"></datalist>
+        <button class="btn main">Leave out</button>
+    </form>
+    <p id="leave-out-msg" role="status"></p>
+    <button class="btn" type="button" data-close>Done</button>
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    const PER_PAGE = 50;
+    {% include '_stage.js' %}
 
-    const LEAVE_OUT_NOTE = 'Leaving a host out takes the guest difficulties made on their sets out '
-        + 'of every guest mapper’s figures, so you can see who stands without them. The host '
-        + 'keeps their own figures, and so does anyone they guest-mapped for.';
-    // Every host left out costs one request, and the board is meant to be read, not emptied.
-    const MAX_EXCLUDED = 10;
-    // Positions in a guest's per-host entry, as mapper_scan publishes it.
-    const HG = { pc: 0, maps: 1, sets: 2, lovedPc: 3, lovedMaps: 4 };
-
+    // `on` lists the filters a board answers to.
     const BOARDS = {
-        bns: {
-            tab: 'Top nominators',
-            title: 'Top nominators',
-            desc: 'Who pushes the most mapsets through to ranked.',
-            who: 'Nominator', unit: 'Nominations',
-            note: ['A mapset needs two nominators, and it counts once for each of them. Adding this '
-                + 'column up therefore gives you roughly twice the number of sets ever ranked, not the '
-                + 'size of the ranked pool.'],
-            scope: false, loved: false, modes: true,
-        },
-        duos: {
-            tab: 'Nominator duos',
-            title: 'Nominator duos',
-            desc: 'The pairs who keep signing off the same mapsets.',
-            who: 'Duo', unit: 'Sets together',
-            note: ['A pair only scores when both of them nominated the same mapset, and that set counts '
-                + 'once for the pair. Someone who nominates a great deal but rarely with the same partner '
-                + 'can top the nominator leaderboard and be absent from this one.'],
-            scope: false, loved: false, modes: true,
-        },
         mappers: {
-            tab: 'Most played mappers',
-            title: 'Most played mappers',
-            desc: 'Ranked by the plays on every difficulty they had a hand in.',
-            who: 'Mapper', unit: 'Plays',
-            note: ['A difficulty made by several mappers counts its full playcount for every one of them. '
-                + 'That is why these totals run higher than sites crediting only the set host, and why '
-                + 'adding the column up gives more plays than the ranked pool actually holds.',
-            'Loved difficulties are in by default and called out under each total; switch them off to '
-                + 'compare ranked plays alone.',
-            'A set taken down for copyright still counts: osu! drops it from search, but it stays '
-                + 'ranked, stays played, and stays on its mapper\u2019s profile. Qualified sets do not '
-                + 'count \u2014 they have not ranked yet.',
-            LEAVE_OUT_NOTE],
-            scope: true, loved: true, modes: true, exclude: true,
+            tab: 'Most played', unit: 'plays', on: ['scope', 'mode', 'loved', 'leaveOut'],
+            desc: 'Plays on every difficulty they had a hand in.',
+            notes: ['A difficulty made by several mappers counts its full plays for each of them.',
+                'Ranked, approved and loved maps count, also the ones taken down for copyright. Qualified ones wait until they rank.',
+                'osu! shows no total like this one, so it is our own sum.'],
         },
         sets: {
-            tab: 'Most ranked sets',
-            title: 'Most ranked mapsets',
-            desc: 'Straight from the counts osu! prints on each mapper\u2019s profile.',
-            who: 'Mapper', unit: 'Mapsets',
-            note: ['These are osu!\u2019s own figures: ranked mapsets hosted under "As host", guest '
-                + 'participation under "As guest". No counting of our own, so they match a profile. '
-                + 'That includes a set still sitting in qualified, which osu! counts as hosted the day '
-                + 'it qualifies \u2014 the plays board waits for it to rank.',
-            'Loved sets join the hosted figure when loved is on. osu! does not split loved out of guest '
-                + 'participation, so those stay in it either way.',
-            'A profile prints no split by mode, so we read the sets behind it and file each one under '
-                + 'the mode its mapper worked in \u2014 the one they put the most difficulties in, if '
-                + 'they did several. A set counts once and only once: a std set carrying a guest taiko '
-                + 'difficulty is one std set for its host and one taiko set for that guest, so the modes '
-                + 'always add back up to the figure on "All".',
-            LEAVE_OUT_NOTE + ' Here that comes out of osu!’s own guest figure, so a set of '
-                + 'theirs still in qualified, which the scan never reads, stays in it.'],
-            scope: true, loved: true, modes: true, exclude: true,
+            tab: 'Most ranked sets', unit: 'mapsets', on: ['scope', 'mode', 'loved', 'leaveOut'],
+            desc: 'The counts osu! shows on each profile.',
+            notes: ['Host is the ranked count on a profile, plus loved if you keep it on. Guest is the guest participation count. osu! includes qualified sets in both, and loved ones in the guest count.',
+                'A set counts under one mode: the one the mapper made the most difficulties in.',
+                'Every profile is read again about every two days.'],
         },
         favs: {
-            tab: 'Most favourited',
-            title: 'Most favourited mappers',
-            desc: 'Whose mapsets people keep for themselves.',
-            who: 'Mapper', unit: 'Favourites',
-            note: ['A favourite is given to a mapset, never to one difficulty in it, so it counts '
-                + 'for the host of that set and for nobody else. Guest difficulties do not come '
-                + 'into it at all — a guest mapper made a difficulty on the set, not the set — '
-                + 'so there is no "as guest" side to this board and nothing here is counted twice.',
-            'Only ranked and loved sets are counted. A graveyard set can gather thousands of '
-                + 'favourites and not one of them shows up here, so read this as the favourites on a '
-                + 'mapper’s leaderboarded work rather than on everything they have uploaded.',
-            'A profile prints no favourites total, so unlike the mapset board there is no official '
-                + 'figure to match — this is our own sum over the sets we crawled. Each set is '
-                + 'filed under one mode, the one its host worked in, so the modes add back up to '
-                + '"All".',
-            'Favourites can be taken back, so a mapper’s total can come out lower than it was '
-                + 'last scan. Plays and mapsets only ever climb; this one does not.'],
-            scope: false, loved: true, modes: true, needs: 'favs',
+            tab: 'Most favourited', unit: 'favourites', on: ['mode', 'loved'],
+            desc: 'Favourites on the ranked and loved sets they hosted.',
+            notes: ['People favourite a set, not a difficulty, so only the host gets them.',
+                'osu! shows no total like this one, so it is our own sum.'],
         },
         subs: {
-            tab: 'Most subscribed',
-            title: 'Most subscribed mappers',
+            tab: 'Most subscribed', unit: 'subscribers', on: [],
             desc: 'Who people follow to hear about the next map.',
-            who: 'Mapper', unit: 'Subscribers',
-            note: ['osu!’s own figure: the mapping subscribers shown on a profile. Somebody '
-                + 'subscribes to a mapper, not to a map — there is nothing here to split by '
-                + 'mode, by host or guest, or by loved, which is why this board carries no '
-                + 'filters at all.',
-            'Subscribers are read during the scan’s profile pass, which works through the '
-                + 'ladder across several runs rather than reading every mapper every time. A '
-                + 'figure can therefore be a scan or two behind, and a mapper the pass has not '
-                + 'reached yet is missing from this board rather than sitting at zero.',
-            'Only mappers with a ranked or loved set are on the ladder in the first place, so a '
-                + 'subscribed mapper who has never had one ranked will not appear — however '
-                + 'many people follow them.'],
-            scope: false, loved: false, modes: false, needs: 'subs',
+            notes: ['The mapping subscribers shown on a profile, read again about every two days.',
+                'Only mappers with a ranked or loved set are listed.'],
+        },
+        bns: {
+            tab: 'Top nominators', unit: 'nominations', on: ['mode'],
+            desc: 'Who pushes the most mapsets through to ranked.',
+            notes: ['The nominated count on a profile: ranked, approved and qualified sets whose nomination still stands.',
+                'Accounts osu! hides have no profile, so theirs are counted from the set pages that name them and can run a little short.'],
+        },
+        duos: {
+            tab: 'Nominator duos', unit: 'sets together', on: ['mode'],
+            desc: 'The pairs who keep nominating the same mapsets.',
+            notes: ['A set counts once for each pair of people who nominated it in the same mode.'],
         },
     };
+    const UNITS = { mappers: 'plays', sets: 'mapsets', favs: 'favourites', subs: 'subscribers', bns: 'nominations' };
+    const SCOPES = [['all', 'Both'], ['own', 'Host'], ['guest', 'Guest']];
+    // Every host left out costs one request.
+    const MAX_LEFT_OUT = 10;
+    // Positions in a guest's per-host entry, as mapper_scan publishes it.
+    const HG = { plays: 0, maps: 1, sets: 2, lovedPlays: 3 };
 
-    const SCOPES = [['all', 'Everything'], ['own', 'As host'], ['guest', 'As guest']];
-    const MODES = [['all', 'All'], ['osu', 'osu!'], ['taiko', 'Taiko'], ['catch', 'Catch'], ['mania', 'Mania']];
-    const LOVED = [['1', 'Included'], ['0', 'Excluded']];
-
-    let bnData = null, mapperData = null, scopeAvailable = false;
-    // A board whose figures a published scan predates. Assumed present until the data says
-    // otherwise: a tab that appears late is a smaller surprise than one that vanishes.
-    let has = { favs: true, subs: true };
-    let board = 'bns', scope = 'all', mode = 'all', query = '', withLoved = true;
-    // The mapset board has no per-mode figures to filter, so it ignores the mode segment.
-    let emode = 'all';
-    const pages = { bns: 1, duos: 1, mappers: 1, sets: 1, favs: 1, subs: 1 };
-
-    // Hosts left out, in the order they were picked: [{ id, name }]. A name is only known once
-    // the ladder arrives, so a link's ids wait in pendingExcluded until then.
-    let excluded = [], pendingExcluded = [];
-    // host id -> { guest id: { mode: [plays, diffs, sets, loved plays, loved diffs] } }
-    const shards = {};
-    // Every left-out host whose figures have arrived, summed per guest. Null when nothing is.
-    let exGuests = null, exVersion = 0;
-
-    // A leaderboard is worth linking to and worth sharing, so it lives in the URL.
     const params = new URLSearchParams(location.search);
-    if (BOARDS[params.get('board')]) board = params.get('board');
-    if (['all', 'own', 'guest'].includes(params.get('scope'))) scope = params.get('scope');
-    if (MODES.some(([k]) => k === params.get('mode'))) mode = params.get('mode');
-    if (params.get('loved') === '0') withLoved = false;
-    pendingExcluded = [...new Set((params.get('exclude') || '').split(',')
-        .filter(s => /^\d+$/.test(s)).map(Number))].slice(0, MAX_EXCLUDED);
+    const param = (name, allowed, fallback) => allowed.includes(params.get(name)) ? params.get(name) : fallback;
+    // Links shared before the redesign left the board out when it was the nominators.
+    let board = param('board', Object.keys(BOARDS), ['mode', 'loved'].some(k => params.has(k)) ? 'bns' : 'mappers');
+    let mode = param('mode', MODES.map(([k]) => k), 'all');
+    let scope = param('scope', SCOPES.map(([k]) => k), 'all');
+    let withLoved = params.get('loved') !== '0';
+    let query = '';
+    let nominators = null, mappers = null, art = {}, failed = false;
 
-    // Leaving a host out only touches guest figures, so the "As host" view has nothing to show for it.
-    const excludeApplies = () => !!BOARDS[board].exclude && scope !== 'own' && scopeAvailable
-        && mapperData?.host_guests === true;
+    // Hosts left out: [{ id, name, guests }], `guests` missing until their figures arrive.
+    let leftOut = [];
+    let linkedHosts = [...new Set((params.get('exclude') || '').split(',').filter(s => /^\d+$/.test(s)).map(Number))].slice(0, MAX_LEFT_OUT);
 
-    function syncURL() {
-        const p = new URLSearchParams();
-        if (board !== 'bns') p.set('board', board);
-        // A board that ignores a segment should not advertise its filter in the link.
-        if (scope !== 'all' && BOARDS[board].scope) p.set('scope', scope);
-        if (mode !== 'all' && BOARDS[board].modes) p.set('mode', mode);
-        if (!withLoved) p.set('loved', '0');
-        const ids = excluded.length ? excluded.map(h => h.id) : pendingExcluded;
-        if (ids.length && BOARDS[board].exclude && scope !== 'own') p.set('exclude', ids.join(','));
-        const qs = p.toString();
-        history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
-    }
+    const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scope !== 'own' && mappers?.host_guests === true;
 
-    const $ = id => document.getElementById(id);
-    const num = n => (n || 0).toLocaleString('en-US');
-    const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+    /* ---- figures ---- */
 
-    // A restricted or deleted account comes back as a placeholder; there is no profile to link to.
-    const GONE = /^(User_\d+|ID:\d+)$/;
-    // A name the scan never managed to read. That is not a restriction, so it keeps its link.
-    const UNKNOWN = /^Unknown_\d+$/;
-    const nameCell = (id, name) => GONE.test(name)
-        ? '<a class="gone">Restricted account</a>'
-        : UNKNOWN.test(name)
-        ? `<a href="https://osu.ppy.sh/users/${id}" target="_blank" rel="noopener">unknown mapper</a>`
-        : `<a href="https://osu.ppy.sh/users/${id}" target="_blank" rel="noopener">${esc(name)}</a>`;
+    // Each figure is published as a total and as a split by mode.
+    const inMode = (total, byMode) => mode === 'all' ? total || 0 : byMode?.[mode] || 0;
 
-    const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
-    // A DOM node per name was fine at a handful of rows; the duo board builds 36,000 of
-    // them before it can show fifty.
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ESCAPES[c]);
-
-    // The initial sits underneath, so a missing avatar degrades to a letter, not an empty tile.
-    const face = (id, name, cls) =>
-        `<span class="${cls}">${GONE.test(name) || UNKNOWN.test(name) ? '?' : esc((name || '?').trim().charAt(0).toUpperCase())}`
-        + `<img src="https://a.ppy.sh/${id}" alt="" loading="lazy" decoding="async"`
-        + ` onerror="this.remove()"></span>`;
-
-    // A pair is one entry, so it gets one avatar: the two faces overlapped, the way a
-    // pair of people is drawn everywhere else.
-    const avatar = r => r.id2
-        ? `<span class="duo-face">${face(r.id, r.name1, 'face')}${face(r.id2, r.name2, 'face')}</span>`
-        : face(r.id, r.key, 'face');
-
-    // The mode logos read at a glance the way four coloured dots never did.
-    const MODE_NAMES = { osu: 'osu!', taiko: 'Taiko', catch: 'Catch', fruits: 'Catch', mania: 'Mania' };
-    const glyph = m => `<i class="mode-icon ${m}" title="${MODE_NAMES[m] || m}"></i>`;
-
-    function modeIcons(byMode) {
-        const keys = Object.keys(byMode || {}).filter(k => (byMode[k] || 0) > 0);
-        if (emode !== 'all' || !keys.length) return '';
-        return '<span class="modes">' + keys.map(glyph).join('') + '</span>';
-    }
-
-    function pick(byMode, total) {
-        if (emode === 'all') return total || 0;
-        const d = byMode || {};
-        if (emode === 'catch') return (d.catch || 0) + (d.fruits || 0);
-        return d[emode] || 0;
-    }
-
-    /* ---------------- rows: every builder returns the whole ranked leaderboard ----------------
-       They carry data, not markup. Building the name cell for all 18k entries in order to show
-       fifty of them is what made typing in the search box stutter. See CELL below. */
-
-    function rowsBns() {
-        const out = [];
-        for (const bn of (bnData?.top_bns || [])) {
-            const v = pick(bn.by_mode, bn.total);
-            if (v > 0) out.push({ key: bn.username, id: bn.osu_id, by_mode: bn.by_mode, value: v });
-        }
-        return out.sort((a, b) => b.value - a.value);
-    }
-
-    function rowsDuos() {
-        let duos = bnData?.duos || [];
-        if (emode !== 'all') {
-            duos = duos.filter(d => emode === 'catch'
-                ? (d.mode === 'catch' || d.mode === 'fruits') : d.mode === emode);
-        }
-        duos = duos.slice().sort((a, b) => b.count - a.count);
-        // The gauge reads against the best pair on the board, so it says how far off the
-        // top a pair is rather than how it compares to whoever shares its page.
-        const best = duos[0]?.count || 1;
-        return duos.map(d => ({
-            key: `${d.bn1_name} ${d.bn2_name}`, id: d.bn1_id, id2: d.bn2_id,
-            name1: d.bn1_name, name2: d.bn2_name, mode: d.mode,
-            value: d.count, gauge: (d.count / best * 100).toFixed(1),
-        }));
-    }
-
-    // Each figure is stored as a flat total and as a per-mode breakdown; the mode segment picks one.
-    const FIELDS = {
-        pc: ['playcount', 'by_mode'], ownPc: ['own_playcount', 'own_by_mode'],
-        lovedPc: ['loved_playcount', 'loved_by_mode'],
-        ownLovedPc: ['own_loved_playcount', 'own_loved_by_mode'],
-        maps: ['maps', 'maps_by_mode'], ownMaps: ['own_maps', 'own_maps_by_mode'],
-        lovedMaps: ['loved_maps', 'loved_maps_by_mode'],
-        ownLovedMaps: ['own_loved_maps', 'own_loved_maps_by_mode'],
-        sets: ['sets', 'sets_by_mode'], ownSets: ['own_sets', 'own_sets_by_mode'],
-        favs: ['own_favs', 'own_favs_by_mode'],
-        lovedFavs: ['own_loved_favs', 'own_loved_favs_by_mode'],
-    };
-
-    // Only the "own" figures are stored, so a guest figure is the remainder. Floored so the
-    // remainder never goes negative: a left-out host's shard can be a scan newer than the
-    // ladder, and taking out a few plays too many must not leave a guest figure below nothing.
-    const byScope = (all, own) => scope === 'own' ? own
-        : scope === 'guest' ? Math.max(0, all - own) : Math.max(own, all);
-
-    // What a mapper made on the left-out hosts' sets, in the mode on screen. The scan files
-    // catch under 'catch' alone, so there is no 'fruits' to fold in the way pick() does.
-    function leftOut(ex, i) {
-        if (!ex) return 0;
-        if (emode !== 'all') return ex[emode]?.[i] || 0;
+    function leftOutOf(id, what) {
         let n = 0;
-        for (const k in ex) n += ex[k]?.[i] || 0;
+        for (const host of leftOut) for (const [k, figures] of Object.entries(host.guests?.[id] || {})) {
+            if (mode === 'all' || mode === k) n += +(figures?.[HG[what]] || 0);
+        }
         return n;
     }
+    // Floored: a host's figures can be a scan newer than the board they come off.
+    const inScope = (own, guest) => (scope === 'guest' ? 0 : own) + (scope === 'own' ? 0 : Math.max(0, guest));
 
-    function mapperRows(valueOf) {
-        const out = [];
-        const leaving = excludeApplies() && exGuests;
-        for (const m of (mapperData?.mappers || [])) {
-            const g = k => {
-                const [flat, perMode] = FIELDS[k];
-                return emode === 'all' ? (m[flat] || 0) : pick(m[perMode], 0);
-            };
-            // Only ever guest work, so it comes off the totals and never off the own figures.
-            const ex = leaving ? exGuests[m.osu_id] : null;
-            const x = k => leftOut(ex, HG[k]);
-            const allLoved = g('lovedPc') - x('lovedPc'), ownLoved = g('ownLovedPc');
-            let allPc = g('pc') - x('pc'), ownPc = g('ownPc');
-            let allMaps = g('maps') - x('maps'), ownMaps = g('ownMaps');
-            if (!withLoved) {
-                allPc -= allLoved; ownPc -= ownLoved;
-                allMaps -= g('lovedMaps') - x('lovedMaps'); ownMaps -= g('ownLovedMaps');
+    const FIGURE = {
+        mappers(m, less) {
+            const loved = withLoved ? 0 : 1;
+            const own = inMode(m.own_playcount, m.own_by_mode), ownLoved = inMode(m.own_loved_playcount, m.own_loved_by_mode);
+            const all = inMode(m.playcount, m.by_mode), allLoved = inMode(m.loved_playcount, m.loved_by_mode);
+            return inScope(own - loved * ownLoved,
+                (all - own - less('plays')) - loved * (allLoved - ownLoved - less('lovedPlays')));
+        },
+        sets(m, less) {
+            // An account osu! hides has no profile to copy, which leaves our own count.
+            if (m.profile_ranked_sets == null) {
+                const own = inMode(m.own_sets, m.own_sets_by_mode);
+                return inScope(own, inMode(m.sets, m.sets_by_mode) - own - less('sets'));
             }
-
-            // Favourites come straight from the crawl - there is no official figure to prefer
-            // over them the way the mapset counts below prefer the profile's own. They are
-            // hosted-only, so the scope segment does not apply to them and neither does
-            // byScope: there is no guest remainder to take out.
-            let lovedFavs = g('lovedFavs');
-            let favs = g('favs');
-            if (!withLoved) { favs -= lovedFavs; lovedFavs = 0; }
-
-            // osu! publishes these on every profile and that is the number people check
-            // against; our own crawl pages the search index, which runs short of it. The
-            // scan splits each category by the mode its mapper worked in, so a mode keeps
-            // the official figures too. Only a scan from before that pass falls back.
-            const p = (flat, perMode) => emode === 'all' ? (m[flat] || 0) : pick(m[perMode], 0);
-            let allSets, ownSets;
-            if (m.profile_ranked_sets == null
-                || (emode !== 'all' && !mapperData.profile_modes)) {
-                allSets = g('sets') - x('sets'); ownSets = g('ownSets');
-            } else {
-                ownSets = p('profile_ranked_sets', 'profile_ranked_by_mode')
-                    + (withLoved ? p('profile_loved_sets', 'profile_loved_by_mode') : 0);
-                // osu! does not split loved out of guest participation, so a left-out host's
-                // sets come out whole, loved or not, the same way they went in.
-                allSets = ownSets + Math.max(0,
-                    p('profile_guest_sets', 'profile_guest_by_mode') - x('sets'));
-            }
-
-            out.push({
-                name: m.username, id: m.osu_id, by_mode: m.by_mode,
-                pc: byScope(allPc, ownPc), maps: byScope(allMaps, ownMaps),
-                loved: withLoved ? byScope(allLoved, ownLoved) : 0,
-                sets: byScope(allSets, ownSets),
-                favs, lovedFavs,
-                // A subscriber follows the mapper, so there is no scope to take a share of,
-                // no mode to file it under and no loved half to subtract: the profile's
-                // figure is the whole of it.
-                subs: m.profile_mapping_subs || 0,
-            });
-        }
-        const ranked = out.filter(m => valueOf(m) > 0);
-        ranked.sort((a, b) => valueOf(b) - valueOf(a) || b.pc - a.pc);
-        return ranked.map(m => ({
-            key: m.name, id: m.id, by_mode: m.by_mode, value: valueOf(m),
-            maps: m.maps, loved: m.loved, lovedFavs: m.lovedFavs,
-        }));
-    }
-
-    const rowsMappers = () => mapperRows(m => m.pc);
-    const rowsSets = () => mapperRows(m => m.sets);
-    const rowsFavs = () => mapperRows(m => m.favs);
-    const rowsSubs = () => mapperRows(m => m.subs);
-
-    const BUILD = { bns: rowsBns, duos: rowsDuos, mappers: rowsMappers, sets: rowsSets,
-                    favs: rowsFavs, subs: rowsSubs };
-
-    // The markup for one entry, built only for the entries a reader can actually see.
-    const CELL = {
-        bns: r => ({ who: nameCell(r.id, r.key) + modeIcons(r.by_mode) }),
-        duos: r => ({
-            who: nameCell(r.id, r.name1) + '<span class="pair">\u00d7</span>'
-                + nameCell(r.id2, r.name2) + modeIcons({ [r.mode]: 1 })
-                + `<span class="gauge" style="--p:${r.gauge}%"></span>`,
-        }),
-        mappers: r => ({
-            who: nameCell(r.id, r.key) + modeIcons(r.by_mode),
-            sub: `${num(r.maps)} difficulties`
-                + (r.loved > 0 ? ` · ${COMPACT.format(r.loved)} loved` : ''),
-        }),
-        sets: r => ({ who: nameCell(r.id, r.key) + modeIcons(r.by_mode) }),
-        // No mapset count under the total, tempting as it is: the figure above it comes from
-        // the crawl, the one the sets board shows comes from the profile, and the two do not
-        // always agree. Only the loved share, which is the same arithmetic as the total.
-        favs: r => ({
-            who: nameCell(r.id, r.key) + modeIcons(r.by_mode),
-            sub: r.lovedFavs > 0 ? `${COMPACT.format(r.lovedFavs)} on loved sets` : '',
-        }),
-        // One number and nothing under it. Every figure that could go there - mapsets,
-        // plays, favourites - answers a different question from the one this board asks,
-        // and the mapset count would quietly follow the loved switch on a board that
-        // deliberately shows no loved switch.
-        subs: r => ({ who: nameCell(r.id, r.key) + modeIcons(r.by_mode) }),
+            return inScope(inMode(m.profile_ranked_sets, m.profile_ranked_by_mode)
+                + (withLoved ? inMode(m.profile_loved_sets, m.profile_loved_by_mode) : 0),
+                inMode(m.profile_guest_sets, m.profile_guest_by_mode) - less('sets'));
+        },
+        favs: m => inMode(m.own_favs, m.own_favs_by_mode) - (withLoved ? 0 : inMode(m.own_loved_favs, m.own_loved_favs_by_mode)),
+        subs: m => m.profile_mapping_subs || 0,
+        bns: b => inMode(b.total, b.by_mode),
     };
 
-    // Building a board means walking every mapper, or every pair, and sorting the result. That
-    // only changes when the filters or the data do - not when someone types a letter or turns a
-    // page, which is when it was being redone.
-    let memo = { key: null, rows: [] }, dataVersion = 0;
-
-    function built() {
-        const key = [board, scope, emode, withLoved, dataVersion, excludeApplies() && exVersion].join('|');
-        if (memo.key !== key) {
-            const rows = BUILD[board]();
-            rows.forEach((r, i) => r.rank = i + 1);   // rank before filtering, so it stays global
-            memo = { key, rows };
-        }
-        return memo.rows;
+    // Walking and sorting every mapper is only worth redoing when a filter or the data changes.
+    const built = new Map();
+    let version = 0;
+    function rowsOf(b) {
+        const key = [b, mode, scope, withLoved, version].join();
+        if (!built.has(key)) built.set(key, build(b));
+        return built.get(key);
+    }
+    function build(b) {
+        const nominatorArt = new Map((nominators?.top_bns || []).map(n => [n.osu_id, n.map]));
+        const artOf = id => (b === 'bns' || b === 'duos') && nominatorArt.get(id) || art[id] || nominatorArt.get(id);
+        const rows = b === 'duos'
+            ? (nominators?.duos || []).filter(d => mode === 'all' || d.mode === mode).map(d => ({
+                id: d.bn1_id, id2: d.bn2_id, name1: d.bn1_name, name2: d.bn2_name, name: `${d.bn1_name} ${d.bn2_name}`,
+                mode: d.mode, v: d.count, art: artOf(d.bn1_id) || artOf(d.bn2_id) }))
+            : ((b === 'bns' ? nominators?.top_bns : mappers?.mappers) || []).map(m => ({
+                id: m.osu_id, name: m.username, art: artOf(m.osu_id),
+                v: FIGURE[b](m, what => leftOut.length && canLeaveOut() ? leftOutOf(m.osu_id, what) : 0) }));
+        return rankAll(rows.filter(r => r.v > 0));
     }
 
-    /* ---------------- render ---------------- */
+    const facts = r => r.id2 ? [['mode', MODE_NAMES[r.mode] || r.mode]]
+        : Object.keys(UNITS).filter(b => b !== board).flatMap(b => {
+            const row = rowsOf(b).find(x => x.id === r.id);
+            return row ? [[UNITS[b], row.v > 99999 ? compact.format(row.v) : num(row.v), ordinal(row.rank)]] : [];
+        });
+
+    /* ---- page ---- */
+
+    function syncURL() {
+        const p = new URLSearchParams({ board }), on = BOARDS[board].on;
+        if (scope !== 'all' && on.includes('scope')) p.set('scope', scope);
+        if (mode !== 'all' && on.includes('mode')) p.set('mode', mode);
+        if (!withLoved && on.includes('loved')) p.set('loved', '0');
+        const hosts = leftOut.length ? leftOut.map(h => h.id) : linkedHosts;
+        if (hosts.length && on.includes('leaveOut')) p.set('exclude', hosts.join(','));
+        history.replaceState(null, '', `${location.pathname}?${p}`);
+    }
 
     function render() {
-        // A board the published scan predates has nothing to show, so it is not offered - and
-        // a link straight to one lands on the plays board rather than on an empty list.
-        if (BOARDS[board].needs && !has[BOARDS[board].needs]) board = 'mappers';
         const cfg = BOARDS[board];
-        emode = cfg.modes ? mode : 'all';
-        $('head-title').textContent = cfg.title;
-        $('head-desc').textContent = cfg.desc;
-        $('col-who').textContent = cfg.who;
-        $('col-n').textContent = cfg.unit;
-        $('scope-control').hidden = !(cfg.scope && scopeAvailable);
-        $('mode-control').hidden = !cfg.modes;
-        $('loved-control').hidden = !cfg.loved;
-        renderExclude();
-        $('legend').hidden = emode !== 'all';
-        $('list').classList.toggle('duos', board === 'duos');
-        $('note-body').innerHTML = cfg.note.map(p => `<p>${p}</p>`).join('');
-        $('q').placeholder = board === 'duos' ? 'Find a nominator' : 'Find yourself, or anyone else';
-        $('q-clear').hidden = query === '';
-
-        document.querySelectorAll('#tabs button').forEach(b => {
-            const needs = BOARDS[b.dataset.k].needs;
-            b.hidden = !!needs && !has[needs];
-            b.setAttribute('aria-selected', String(b.dataset.k === board));
-        });
-        document.querySelectorAll('#scope-seg button').forEach(b =>
-            b.setAttribute('aria-pressed', String(b.dataset.k === scope)));
-        document.querySelectorAll('#mode-seg button').forEach(b =>
-            b.setAttribute('aria-pressed', String(b.dataset.k === mode)));
-        document.querySelectorAll('#loved-seg button').forEach(b =>
-            b.setAttribute('aria-pressed', String(b.dataset.k === (withLoved ? '1' : '0'))));
-
-        const sel = document.querySelector('#tabs button[aria-selected="true"]');
-        if (sel) $('tabs').scrollLeft = Math.max(0, sel.offsetLeft - 16);
-
-        if (!bnData && !mapperData) {
-            $('rows').innerHTML = '<div class="blank">Loading the board…</div>';
-            $('pager').innerHTML = '';
-            $('podium-slot').innerHTML = '';
-            return;
-        }
-
-        const all = built();
-
-        const rows = query ? all.filter(r => r.key.toLowerCase().includes(query)) : all;
-        const totalPages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
-        const p = pages[board] = Math.min(pages[board], totalPages);
-        const slice = rows.slice((p - 1) * PER_PAGE, p * PER_PAGE);
-
-        // The podium is a way in, not a summary: it goes when you start looking for someone,
-        // and the list picks up at four so the same three never appear twice on one screen.
-        const showPodium = !query && p === 1 && all.length > 3;
-        $('podium-slot').innerHTML = showPodium ? podium(all.slice(0, 3), BOARDS[board].unit) : '';
-        const shown = showPodium ? slice.slice(3) : slice;
-
-        if (!shown.length) {
-            $('rows').innerHTML = `<div class="blank">Nobody here matches <strong>${esc(query)}</strong>. `
-                + `Check the spelling, or clear the search to see the whole board.</div>`;
-        } else {
-            $('rows').innerHTML = shown.map(r => {
-                const c = CELL[board](r);
-                const cls = r.rank <= 3 ? ` top r${r.rank}` : '';
-                return `<div class="row${cls}">`
-                    + `<span class="rank">${r.rank}</span>`
-                    + avatar(r)
-                    + `<span class="who">${c.who}</span>`
-                    + `<span class="n">${num(r.value)}${c.sub ? `<span class="sub">${c.sub}</span>` : ''}</span>`
-                    + `</div>`;
-            }).join('');
-        }
-        pager(p, totalPages, rows.length);
-    }
-
-    function renderExclude() {
-        const on = excludeApplies();
-        $('exclude').hidden = !on;
-        if (!on) return;
-        $('exclude-chips').innerHTML = excluded.map(h =>
-            `<span class="chip"${shards[h.id] ? '' : ' aria-busy="true"'}>${esc(h.name)}`
-            + `<button type="button" data-id="${h.id}" aria-label="Count ${esc(h.name)}’s sets again">`
-            + `&times;</button></span>`).join('');
-        const full = excluded.length >= MAX_EXCLUDED;
-        $('exclude-in').disabled = full;
-        $('exclude-in').placeholder = full ? `Up to ${MAX_EXCLUDED} hosts`
-            : excluded.length ? 'Add another host' : 'Type a host’s name';
-    }
-
-    function podium(three, unit) {
-        return '<div class="podium">' + three.map((r, i) => {
-            const c = CELL[board](r);
-            return `
-            <div class="plinth p${i + 1}">
-                <div class="place">${i + 1}</div>
-                ${avatar(r)}
-                <div class="body">
-                    <span class="who">${c.who}</span>
-                    <div class="tally">${num(r.value)}</div>
-                    <div class="unit">${unit.toLowerCase()}</div>
-                </div>
-                ${c.sub ? `<div class="extra">${c.sub}</div>` : ''}
-            </div>`;
-        }).join('') + '</div>';
-    }
-
-    function pager(p, totalPages, count) {
-        if (totalPages <= 1) {
-            $('pager').innerHTML = `<span>${num(count)} ${count === 1 ? 'entry' : 'entries'}</span>`;
-            return;
-        }
-        $('pager').innerHTML =
-            `<button type="button" id="prev" ${p === 1 ? 'disabled' : ''}>Previous</button>`
-            + `<span>Page <input type="number" id="jump" min="1" max="${totalPages}" value="${p}"> of ${totalPages}</span>`
-            + `<button type="button" id="next" ${p === totalPages ? 'disabled' : ''}>Next</button>`;
-        $('prev').onclick = () => turn(p - 1);
-        $('next').onclick = () => turn(p + 1);
-        $('jump').onchange = e => turn(Math.min(totalPages, Math.max(1, parseInt(e.target.value, 10) || 1)));
-    }
-
-    function turn(to) {
-        pages[board] = to;
-        render();
-        document.querySelector('.list').scrollIntoView({ block: 'start' });
-    }
-
-    function stats() {
-        const bn = board === 'bns' || board === 'duos';
-        const d = bn ? bnData : mapperData;
-        if (!d?.last_scan) { $('stats').innerHTML = ''; return; }
-
-        // The scanner writes datetime.utcnow(), which carries no offset: read as local it
-        // would drift by the reader's own timezone, so it is pinned to UTC and labelled.
-        const t = new Date(d.last_scan + (/[Z+]|-\d\d:\d\d$/.test(d.last_scan) ? '' : 'Z'));
-        const on = t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-        const at = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-        const chip = (n, label) => `<span><b>${num(n)}</b>${label}</span>`;
-
-        $('stats').innerHTML = chip(d.total_sets_scanned, 'mapsets scanned')
-            + chip(bn ? d.total_bns_scanned : d.total_mappers, bn ? 'nominators' : 'mappers')
-            + `<span>${on} \u00b7 ${at} UTC</span>`;
-    }
-
-    /* ---------------- wiring ---------------- */
-
-    $('tabs').innerHTML = Object.entries(BOARDS).map(([k, v]) =>
-        `<button type="button" role="tab" data-k="${k}" aria-selected="false">${v.tab}</button>`).join('');
-    $('scope-seg').innerHTML = SCOPES.map(([k, l]) =>
-        `<button type="button" data-k="${k}" aria-pressed="false">${l}</button>`).join('');
-    $('mode-seg').innerHTML = MODES.map(([k, l]) =>
-        `<button type="button" data-k="${k}" aria-pressed="false">${l}</button>`).join('');
-    $('loved-seg').innerHTML = LOVED.map(([k, l]) =>
-        `<button type="button" data-k="${k}" aria-pressed="false">${l}</button>`).join('');
-
-    $('tabs').onclick = e => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        board = b.dataset.k;
-        syncURL(); stats(); render();
-    };
-    $('scope-seg').onclick = e => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        scope = b.dataset.k;
-        pages.mappers = pages.sets = pages.favs = 1;
-        syncURL(); render();
-    };
-    $('mode-seg').onclick = e => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        mode = b.dataset.k;
-        Object.keys(pages).forEach(k => pages[k] = 1);
-        syncURL(); render();
-    };
-    $('loved-seg').onclick = e => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        withLoved = b.dataset.k === '1';
-        pages.mappers = pages.sets = pages.favs = 1;
-        syncURL(); render();
-    };
-    $('q').oninput = e => {
-        query = e.target.value.trim().toLowerCase();
-        Object.keys(pages).forEach(k => pages[k] = 1);
-        render();
-    };
-    $('q-clear').onclick = () => {
-        $('q').value = ''; query = '';
-        render();
-        $('q').focus();
-    };
-
-    /* ---------------- leaving hosts out ---------------- */
-
-    // Anyone who hosted a set on the ladder, by lowercased name and by id. Built on first use:
-    // most visits never open the field, and the list runs to thousands.
-    let hostIndex = null;
-    function hosts() {
-        if (hostIndex || !mapperData) return hostIndex;
-        hostIndex = { byName: new Map(), byId: new Map() };
-        const list = (mapperData.mappers || [])
-            .filter(m => (m.own_sets || 0) > 0 && m.username && !GONE.test(m.username)
-                && !UNKNOWN.test(m.username))
-            .sort((a, b) => (b.own_playcount || 0) - (a.own_playcount || 0));
-        for (const m of list) {
-            const h = { id: m.osu_id, name: m.username };
-            hostIndex.byName.set(m.username.toLowerCase(), h);
-            hostIndex.byId.set(m.osu_id, h);
-        }
-        // Biggest hosts first: they are the ones a guest figure most often leans on.
-        $('exclude-hosts').innerHTML = list.map(m => `<option value="${esc(m.username)}">`).join('');
-        return hostIndex;
-    }
-
-    function recomputeExcluded() {
-        const sum = {};
-        let any = false;
-        for (const h of excluded) {
-            const guests = shards[h.id];
-            if (!guests) continue;
-            any = true;
-            for (const gid in guests) {
-                const into = sum[gid] || (sum[gid] = {});
-                for (const k in guests[gid]) {
-                    const v = guests[gid][k], acc = into[k] || (into[k] = [0, 0, 0, 0, 0]);
-                    // Firebase may hand a short list back as an object keyed "0".."4".
-                    for (let i = 0; i < 5; i++) acc[i] += +(v?.[i] || 0);
-                }
-            }
-        }
-        exGuests = any ? sum : null;
-        exVersion++;
-        pages.mappers = pages.sets = 1;
-    }
-
-    function exclude(h) {
-        if (excluded.some(e => e.id === h.id) || excluded.length >= MAX_EXCLUDED) return;
-        excluded.push(h);
-        $('exclude-msg').textContent = '';
-        const cached = !!shards[h.id];
-        if (cached) recomputeExcluded();
-        syncURL(); render();
-        if (cached) return;
-        fetch(`/api/host_guests/${h.id}`)
-            .then(r => r.ok ? r.json() : Promise.reject(r.status))
-            .then(d => { shards[h.id] = d.guests || {}; })
-            .catch(() => {
-                // Left in place it would read as applied while taking nothing out.
-                excluded = excluded.filter(e => e.id !== h.id);
-                $('exclude-msg').textContent = `Could not read ${h.name}’s sets just now. Try again in a moment.`;
-                syncURL();
-            })
-            .finally(() => { recomputeExcluded(); render(); });
-    }
-
-    function excludeTyped(report) {
-        const idx = hosts();
-        const typed = $('exclude-in').value.trim();
-        if (!idx || !typed) return;
-        const h = idx.byName.get(typed.toLowerCase())
-            || (/^\d+$/.test(typed) ? idx.byId.get(Number(typed)) : null);
-        if (h) {
-            $('exclude-in').value = '';
-            exclude(h);
-        } else if (report) {
-            $('exclude-msg').textContent = `Nobody called “${typed}” hosts a set on this board.`;
-        }
-    }
-
-    $('exclude-in').onfocus = () => hosts();
-    // Picking a suggestion is an input event with no keystroke behind it, and it is a choice:
-    // take it at once. Typing is not, or "Sota" would be left out on the way to "Sotarks".
-    $('exclude-in').oninput = e => {
-        $('exclude-msg').textContent = '';
-        if (!e.inputType || e.inputType === 'insertReplacementText') excludeTyped(false);
-    };
-    $('exclude').onsubmit = e => { e.preventDefault(); excludeTyped(true); };
-    $('exclude-chips').onclick = e => {
-        const b = e.target.closest('button');
-        if (!b) return;
-        excluded = excluded.filter(h => h.id !== Number(b.dataset.id));
-        recomputeExcluded();
-        syncURL(); render();
-        $('exclude-in').focus();
-    };
-
-    // A shared link names its hosts by id; the ladder is what turns them back into names.
-    function restoreExcluded() {
-        const ids = pendingExcluded;
-        if (!ids.length) return;
-        pendingExcluded = [];
-        // A link from a board that carried the shards, opened on one that does not: the
-        // filter is not on offer, so the link should stop claiming it is.
-        const idx = mapperData?.host_guests === true ? hosts() : null;
-        for (const id of ids) {
-            const h = idx?.byId.get(id);
-            if (h) exclude(h);
-        }
+        $('title').textContent = cfg.tab;
+        $('desc').textContent = cfg.desc;
+        redraw('tabs', tabs(Object.entries(BOARDS).map(([k, b]) => [k, b.tab]), board));
+        for (const f of ['scope', 'mode', 'loved']) $(f).hidden = !cfg.on.includes(f);
+        redraw('mode', choices(MODES, mode, modeIcon));
+        redraw('scope', choices(SCOPES, scope));
+        redraw('loved', choices([['1', 'Loved maps']], withLoved ? '1' : '0'));
+        renderLeaveOut();
         syncURL();
+
+        const ready = board === 'bns' || board === 'duos' ? nominators : mappers;
+        if (!ready) {
+            Stage.message(failed ? 'This board could not be loaded. <button class="btn main" type="button" onclick="load()">Try again</button>' : 'Loading the board…');
+            return;
+        }
+        const all = rowsOf(board);
+        Stage.show(matching(all, query), {
+            unit: cfg.unit, total: all.length, facts,
+            empty: query ? nobody(query, cfg.on.includes('mode') ? mode : 'all') : 'Nobody on this board.',
+        });
     }
 
+    onPick('tabs', k => { board = k; render(); });
+    onPick('mode', k => { mode = k; render(); });
+    onPick('scope', k => { scope = k; render(); });
+    onPick('loved', () => { withLoved = !withLoved; render(); });
+    $('q').oninput = e => { query = e.target.value.trim().toLowerCase(); render(); };
+    $('open-notes').onclick = () => {
+        const d = (board === 'bns' || board === 'duos' ? nominators : mappers);
+        $('notes-title').textContent = `How “${BOARDS[board].tab}” counts`;
+        $('notes-body').innerHTML = BOARDS[board].notes.map(n => `<p>${n}</p>`).join('')
+            + (d?.last_scan ? `<p>Last scan: ${day(d.last_scan, { year: 'numeric', hour: '2-digit', minute: '2-digit' })} UTC, ${num(d.total_sets_scanned)} mapsets.</p>` : '');
+        $('notes').showModal();
+    };
+
+    /* ---- leaving hosts out ---- */
+
+    let hostList = null;
+    function hosts() {
+        if (hostList || !mappers) return hostList;
+        const list = (mappers.mappers || []).filter(m => m.own_sets > 0 && !GONE.test(m.username) && !UNKNOWN.test(m.username))
+            .sort((a, b) => (b.own_playcount || 0) - (a.own_playcount || 0));
+        $('hosts').innerHTML = list.map(m => `<option value="${esc(m.username)}">`).join('');
+        return hostList = list.map(m => ({ id: m.osu_id, name: m.username }));
+    }
+
+    function renderLeaveOut() {
+        $('leave-out').hidden = !canLeaveOut();
+        $('open-leave-out').textContent = !leftOut.length ? 'Leave out a host'
+            : `Leaving out ${leftOut.length === 1 ? leftOut[0].name : `${leftOut.length} hosts`}`;
+        $('chips').innerHTML = leftOut.map(h => `<button type="button" data-k="${h.id}" aria-busy="${!h.guests}" aria-label="Count ${esc(h.name)}’s sets again">${esc(h.name)} ×</button>`).join('');
+        $('host').disabled = leftOut.length >= MAX_LEFT_OUT;
+    }
+
+    async function leaveOut(host) {
+        if (leftOut.some(h => h.id === host.id) || leftOut.length >= MAX_LEFT_OUT) return;
+        leftOut.push(host);
+        renderLeaveOut();
+        try {
+            if (!host.guests) host.guests = (await getJSON(`/api/host_guests/${host.id}`)).guests;
+        } catch {
+            // Left in place it would read as applied while taking nothing out.
+            leftOut = leftOut.filter(h => h !== host);
+            $('leave-out-msg').textContent = `Could not read ${host.name}’s sets just now. Try again in a moment.`;
+        }
+        version++;
+        render();
+    }
+
+    $('open-leave-out').onclick = () => { hosts(); $('leave-out-msg').textContent = ''; $('leave-out-dialog').showModal(); };
+    $('leave-out-form').onsubmit = e => {
+        e.preventDefault();
+        const typed = $('host').value.trim();
+        const host = typed && hosts()?.find(h => h.name.toLowerCase() === typed.toLowerCase());
+        $('leave-out-msg').textContent = host || !typed ? '' : `Nobody called “${typed}” hosts a set on this board.`;
+        if (host) { $('host').value = ''; leaveOut(host); }
+    };
+    onPick('chips', k => { leftOut = leftOut.filter(h => h.id !== Number(k)); version++; render(); });
+
+    /* ---- data ---- */
+
+    function load() {
+        failed = false;
+        const landed = use => d => { if (!d) throw 0; use(d); version++; render(); };
+        const broke = () => { failed = true; render(); };
+        if (!nominators) getJSON('/api/leaderboard_data').then(landed(d => nominators = d)).catch(broke);
+        if (!mappers) getJSON('/api/mappers_data').then(landed(d => {
+            mappers = d;
+            // A shared link names its hosts by id; the board turns them back into names.
+            const linked = linkedHosts.map(id => hosts().find(h => h.id === id)).filter(Boolean);
+            linkedHosts = [];
+            if (d.host_guests) linked.forEach(leaveOut);
+        })).catch(broke);
+        // Covers are decoration: the boards show without them and pick them up when they land.
+        getJSON('/api/art').then(landed(d => art = d.maps || {})).catch(() => { });
+    }
     render();
-
-    fetch('/api/leaderboard_data').then(r => r.json()).then(d => {
-        bnData = d; dataVersion++; stats(); render();
-    }).catch(() => { });
-
-    fetch('/api/mappers_data').then(r => r.json()).then(d => {
-        mapperData = d;
-        const first = (d.mappers || [])[0] || {};
-        scopeAvailable = 'own_playcount' in first;
-        has.favs = 'own_favs' in first;
-        // Not read off a row: a zero there is a mapper nobody subscribes to, which is a
-        // fact, and absent figures for the whole scan are not.
-        has.subs = d.profile_subs === true;
-        dataVersion++; stats(); render();
-        restoreExcluded();
-    }).catch(() => { });
+    load();
 </script>
 {% endblock %}
