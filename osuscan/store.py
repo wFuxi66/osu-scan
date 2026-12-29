@@ -130,16 +130,17 @@ def publish(store, files, totals, before, again=False, **about):
     before = before or {'files': [], 'old': []}
     packed = {name: pack(content) for name, content in files.items()}
     current = dict(before['files'])
+    now = current | {name: version for name, (version, _) in packed.items()}
     changed = {name: p for name, p in packed.items() if again or current.get(name) != p[0]}
     replaced = [f'{name}/{current[name]}' for name, p in changed.items() if current.get(name, p[0]) != p[0]]
 
     writes = {f'files/{name}/{version}': split(content) for name, (version, content) in changed.items()}
     # Replaced files stay for one more update: the site may still be reading them.
-    alive = {f'{name}/{version}' for name, version in (current | {n: p[0] for n, p in packed.items()}).items()}
+    alive = {f'{name}/{version}' for name, version in now.items()}
     writes |= {f'files/{path}': None for path in before.get('old', []) if path not in alive}
     writes['manifest'] = {
         **{k: v for k, v in before.items() if k not in ('files', 'old')}, **about, 'totals': totals, 'old': replaced,
-        'files': sorted((current | {name: p[0] for name, p in packed.items()}).items()),
+        'files': sorted(now.items()),
     }
     store.patch(writes)
     return len(changed), sum(len(content) for _, content in changed.values())

@@ -141,9 +141,8 @@ def old_preview_result(address):
 @limiter.exempt
 def published_file(address):
     name, _, asked = address.removesuffix('.json').partition('.')
-    if name.partition('/')[0] not in ('home', 'top', 'mappers', 'nominators', 'duos', 'art', 'titles', 'year'):
-        return jsonify(error='No such data'), 404
-    if published.version(name) is None:
+    known = name.partition('/')[0] in ('home', 'top', 'mappers', 'nominators', 'duos', 'art', 'titles', 'year')
+    if not known or published.version(name) is None:
         return jsonify(error='No such data'), 404
     version, content = published.gzipped(name)
     response = Response(content, mimetype='application/json', headers={'Vary': 'Accept-Encoding'})
