@@ -89,7 +89,6 @@ const Stage = {
         $('said').textContent = '';
         if (opt.stay && known && before.length) {
             // The same board with more behind it: whatever is on screen stays where it is.
-            this.first = null;
             for (const p of document.querySelectorAll('.panel')) if (!alike(before[p.dataset.i], rows[p.dataset.i])) p.remove();
             document.querySelector('.track').style.height = `${rows.length * rowHeight()}px`;
             this.draw();
@@ -114,7 +113,6 @@ const Stage = {
         if (!track) return;
         track.style.height = `${this.rows.length * rowHeight()}px`;
         track.innerHTML = '';
-        this.first = null;
         this.draw();
     },
     // How far the list has moved past the top of what is showing it.
@@ -127,14 +125,10 @@ const Stage = {
         const track = document.querySelector('.track');
         if (!track) return;
         const row = rowHeight(), offset = this.offset(), height = phone() ? innerHeight : $('carousel').clientHeight;
-        // A phone gets them four at a time and well ahead: adding one costs about as much as adding four.
-        const [group, spare] = phone() ? [4, 8] : [1, 4];
-        const first = Math.max(0, Math.floor((offset / row - spare) / group) * group);
-        const last = Math.min(this.rows.length, Math.ceil(((offset + height) / row + spare) / group) * group + (group === 1)) - 1;
+        // A finger is faster than the pictures, so a phone gets its rows well ahead.
+        const spare = phone() ? 8 : 4, from = Math.floor(offset / row), to = Math.ceil((offset + height) / row);
+        const first = Math.max(0, from - spare), last = Math.min(this.rows.length - 1, to + spare);
         this.jumpButton(offset);
-        if (phone() && first === this.first && last === this.last) return;
-        this.first = first;
-        this.last = last;
         // Read before anything is written, or every row would lay the page out again.
         const curve = phone() ? null : this.curve(height);
         const there = new Map();
@@ -142,14 +136,21 @@ const Stage = {
             const i = Number(p.dataset.i);
             if ((i < first || i > last) && p !== document.activeElement) p.remove(); else there.set(i, p);
         }
-        for (let i = first; i <= last; i++) {
-            let p = there.get(i);
-            if (!p) {
-                p = this.panel(i);
-                track.insertBefore(p, [...track.children].find(c => c.dataset.i > i) || null);
-            }
-            if (curve) p.style.setProperty('--c', `${curve(i * row + row / 2 - offset).toFixed(1)}px`);
+        let missing = [];
+        for (let i = first; i <= last; i++) if (!there.has(i)) missing.push(i);
+        // All that is on screen at once; the rows ahead two per frame, nearest first, or the scrolling stutters.
+        if (curve === null && there.size) {
+            const away = i => i < from ? from - i : Math.max(0, i - to);
+            const ahead = missing.filter(away).sort((a, b) => away(a) - away(b));
+            missing = [...missing.filter(i => !away(i)), ...ahead.slice(0, 2)].sort((a, b) => a - b);
+            if (ahead.length > 2) drawSoon();
         }
+        for (const i of missing) {
+            const p = this.panel(i);
+            track.insertBefore(p, [...track.children].find(c => c.dataset.i > i) || null);
+            there.set(i, p);
+        }
+        if (curve) for (const [i, p] of there) p.style.setProperty('--c', `${curve(i * row + row / 2 - offset).toFixed(1)}px`);
     },
     panel(i) {
         const r = this.rows[i], p = document.createElement('button');

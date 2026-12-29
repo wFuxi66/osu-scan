@@ -1,7 +1,8 @@
 // Shared by every page: names, numbers, pictures and rows of buttons.
 const $ = id => document.getElementById(id);
 const PAGE = JSON.parse($('page').textContent);     // what the server wrote into this page
-const num = n => (n || 0).toLocaleString('en-US');
+const whole = new Intl.NumberFormat('en-US');       // much faster than toLocaleString
+const num = n => whole.format(n || 0);
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const ordinal = n => num(n) + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
