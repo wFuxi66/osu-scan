@@ -239,6 +239,14 @@ class PublishedTests(Case):
             self.assertEqual(self.published.version('mappers'), first, 'the last good data stays up')
         self.world.fail(None)
 
+    def test_a_running_site_picks_up_the_next_update(self):
+        with self.world.installed():
+            publish(self.store, {'home': [1]}, {}, self.published.manifest)
+            self.world.sleep(published_module.REFRESH_AFTER + 1)
+            self.published.current()        # starts the read behind this visitor's back
+            with self.published.refreshing:     # held until that read is over
+                self.assertEqual(self.published.content('home'), [1])
+
     def test_visitors_at_the_same_time_share_one_download(self):
         with self.world.installed():
             fresh = Published(self.store)
