@@ -37,15 +37,15 @@ class Busy(Unreadable):
     """We did not ask: too many of our own requests are waiting. Nothing is wrong with osu!."""
 
 
-def seconds_to_wait(retry_after, default=60):
-    """Retry-After is a number of seconds or a date."""
+def seconds_to_wait(retry_after):
+    """Retry-After is a number of seconds or a date. A minute when it is neither."""
     try:
         return max(0.0, float(retry_after))
     except (TypeError, ValueError):
         try:
             return max(0.0, parsedate_to_datetime(retry_after).timestamp() - time.time())
         except (TypeError, ValueError, OverflowError):
-            return float(default)
+            return 60.0
 
 
 class Pacer:
