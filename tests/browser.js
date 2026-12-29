@@ -87,7 +87,9 @@ test('an address opens the board it was copied from', async () => {
     for (const scope of [null, 'all', 'own', 'guest']) for (const board of ['mappers', 'sets']) {
         await page.click('tabs', board);
         if (scope) await page.click('scope', scope);
-        assert.deepStrictEqual((await open(page.address)).rows(), page.rows(), page.address);
+        const again = await open(page.address);
+        assert.deepStrictEqual(again.rows(), page.rows(), page.address);
+        assert.strictEqual(again.$('info').innerHTML, page.$('info').innerHTML, page.address);
     }
 });
 

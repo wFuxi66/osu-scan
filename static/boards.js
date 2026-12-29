@@ -66,7 +66,9 @@ let board = param('board', Object.keys(BOARDS), ['mode', 'loved'].some(k => para
 let mode = param('mode', MODES.map(([k]) => k), 'all');
 // Null until one is picked: each board then opens on its own. A shared link that leaves hosts out is about guests.
 let scope = param('scope', SCOPES.map(([k]) => k), params.has('exclude') ? 'all' : null);
-const opensOn = b => BOARDS[b].opens || 'all', scopeOf = b => answersTo('scope') && scope || opensOn(b);
+const opensOn = b => BOARDS[b].opens || 'all';
+// Picking what the open board opens on anyway is the same as picking nothing: the address says neither.
+const scopeOf = b => answersTo('scope') && scope && (b === board || scope !== opensOn(board)) ? scope : opensOn(b);
 let group = param('group', GROUPS.map(([k]) => k), 'all');
 let withLoved = params.get('loved') !== '0';
 // A filter the open board does not have is out of sight, so the figures next to it leave it alone too.
@@ -124,7 +126,7 @@ const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scopeOf(board
 // Working out and sorting everybody is only worth redoing when a filter or the data changes.
 let version = 0, worked = { key: '' };
 function current() {
-    const key = [modeNow(), answersTo('scope') && scope, group, lovedNow(), canLeaveOut(), version].join();
+    const key = [modeNow(), scopeOf('mappers'), scopeOf('sets'), group, lovedNow(), canLeaveOut(), version].join();
     if (worked.key !== key) worked = { key, values: {}, rows: {} };
     return worked;
 }
