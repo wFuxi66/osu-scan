@@ -202,6 +202,11 @@ class Tally:
         nominated = self.nominated_art.get(uid)
         return self.art_of(*((nominated, own) if board == 'bns' else (own, nominated)))
 
+    def cover_of(self, figure, statuses, fits):
+        """The cover of the one mapset, of all that fit, with the most plays or favourites."""
+        return self.art_of(max(((s[figure], sid) for sid, s in self.sets.items() if s['status'] in statuses
+                                and s['title'] and not s['nsfw'] and fits(s)), default=None))
+
     def year_file(self, number):
         year = self.years.get(number)
 
@@ -224,8 +229,12 @@ class Tally:
             for best in top[board]['rows'][:1]:
                 row = {'board': board, 'v': best['on'][board][0] if 'on' in best else best['v'],
                        **{k: v for k, v in best.items() if k not in ('on', 'mode')}}
-                if board == 'duos':     # the second of the pair: the first is often the top nominator again
-                    row['art'] = self.cover_on('bns', best['id2']) or best['art']
+                # These two are about one kind of map, which need not be the person's most played one.
+                if board == 'favs':
+                    row['art'] = self.cover_of('favs', BOARDS, lambda s: s['host'] == best['id']) or best['art']
+                if board == 'duos':
+                    pair = {best['id'], best['id2']}
+                    row['art'] = self.cover_of('plays', NOMINATED, lambda s: pair <= set(s['noms'])) or best['art']
                 all_time.append(row)
         return {'year': year, 'boards': {k: best_of(year_file[k]) for k in ('ranked', 'gds', 'noms')},
                 'all_time': all_time}

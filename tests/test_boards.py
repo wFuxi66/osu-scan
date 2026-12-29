@@ -22,6 +22,7 @@ class TopTests(unittest.TestCase):
         cls.lucky = next(iter(uid for uid, p in kept['people'].items() if not p['gone'] and p['subs']))
         kept['people'][cls.lucky]['extra'] = {'ranked': 2}
         cls.files, _ = boards.build(kept)
+        cls.sets = kept['sets']
         old = truth.boards(world)
         true = truth.figures(old)
         total = lambda f: sum(f.values()) if isinstance(f, Counter) else f[0]
@@ -54,6 +55,16 @@ class TopTests(unittest.TestCase):
         for board, rows in home['boards'].items():
             best = sorted((sum(modes.values()) for _, modes, _ in self.years[str(home['year'])][board].values()), reverse=True)
             self.assertEqual([r['v'] for r in rows], best[:5], board)
+
+    def test_home_shows_the_map_each_category_is_about(self):
+        rows = {row['board']: row for row in self.files['home']['all_time']}
+        shown = [(sid, s) for sid, s in self.sets.items() if s['title'] and not s['nsfw']]
+        favourite, duo = rows['favs'], rows['duos']
+        hosted = {sid: s['favs'] for sid, s in shown if s['host'] == favourite['id'] and s['status'] in boards.BOARDS}
+        self.assertEqual(hosted[favourite['art'][0]], max(hosted.values()))
+        together = {sid: s['plays'] for sid, s in shown
+                    if {duo['id'], duo['id2']} <= set(s['noms']) and s['status'] in boards.NOMINATED}
+        self.assertEqual(together[duo['art'][0]], max(together.values()))
 
     def test_january_opens_on_the_year_that_just_ended(self):
         for date, year in (((2026, 12, 31), 2026), ((2027, 1, 31), 2026), ((2027, 2, 1), 2027)):
