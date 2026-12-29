@@ -262,4 +262,11 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     Stage.pick(Math.min(last, Math.max(0, to)), true);
 });
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+for (const d of document.querySelectorAll('dialog')) {
+    let outside = false;        // where the press began: selecting text can end past the edge
+    d.addEventListener('pointerdown', e => {
+        const box = d.getBoundingClientRect();
+        outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+    });
+    d.addEventListener('click', e => { if (e.target === d && outside || e.target.closest('[data-close]')) d.close(); });
+}

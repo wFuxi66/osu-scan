@@ -26,7 +26,7 @@ async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body }
     const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
         location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
         matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener() { }, scrollTo() { },
-        document: { ...element(), getElementById: $, querySelector: element, createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
+        document: { ...element(), getElementById: $, querySelector: element, querySelectorAll: what => what === 'dialog' ? [$('leave-out-dialog')] : [], createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
         fetch: async (address, { signal } = {}) => {
             page.asked.push(address);
             if (page.slow.test(address)) await new Promise(done => waiting.push([address, done]));
@@ -154,4 +154,12 @@ test('of two hosts with one name, the most played is the one left out', async ()
     const page = await open(), [first, second] = page.run('hosts()').values();
     page.run(`byName = null; got.mappers.name[places.mappers.get(${second})] = got.mappers.name[places.mappers.get(${first})]`);
     assert.strictEqual(page.run('hosts()').values().next().value, first);
+});
+
+test('a dialog closes on a click around it, not on its own edge', async () => {
+    const page = await open(), dialog = page.$('leave-out-dialog');
+    let closed = 0;
+    Object.assign(dialog, { close: () => closed++, closest: () => null, getBoundingClientRect: () => ({ left: 50, top: 50, right: 350, bottom: 350 }) });
+    const click = x => { dialog.fire('pointerdown', { clientX: x, clientY: 200 }); dialog.fire('click', { target: dialog }); return closed; };
+    assert.deepStrictEqual([click(60), click(20)], [0, 1]);
 });
