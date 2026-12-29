@@ -123,9 +123,10 @@ test('a host added while a shared link is still being read is left out too', asy
 
 test('the names of maps are asked for again after a failure', async () => {
     const page = await open('?board=duos&group=trios', { lost: /titles/ }), asked = () => page.asked.filter(address => address.includes('titles')).length;
+    page.run('TITLES.clear(); Stage.paint()');      // in this small world the nominators bring almost every name
+    await page.settle();
     assert.strictEqual(asked(), 1);
     page.lost = /^$/;
-    page.run('TITLES.clear()');     // in this small world the nominators bring almost every name
     await page.click('group', 'two');
     assert.strictEqual(asked(), 2);
     assert.match(page.$('info').innerHTML, /Latest nomination together/);
