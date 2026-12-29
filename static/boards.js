@@ -89,8 +89,6 @@ function need(...names) {
             got[name] = content;
             if (content.id) places[name] = new Map(content.id.map((id, i) => [id, i]));
             if (name === 'nominators') keepTitles(content.art);
-            if (name === 'art') keepTitles(Object.values(content));
-            if (name === 'titles') keepTitles(content);
         }).catch(() => failed.add(name)).then(() => { asked.delete(name); landed(name); });
     }
 }
@@ -101,7 +99,6 @@ function landed(name) {
         dropStrangers();
         if ($('leave-out-dialog').open) listHosts();
     }
-    if (name === 'art' || name === 'titles') { if (Stage.rows.length) Stage.paint(); return; }
     version++;
     render(true);
 }
@@ -195,10 +192,14 @@ function duos() {
 
 const fact = (b, v, place) => [BOARDS[b].unit, v > 99999 ? compact.format(v) : num(v), ordinal(place)];
 const otherBoards = () => Object.keys(BOARDS).filter(b => b !== board && b !== 'duos');
-// The names of songs are a third of what this page downloads, and the first hundred rows bring their own.
+// The first hundred rows bring the names of their maps. The others are in many small files, by the map's id.
 const needTitle = r => {
-    const file = r.id2 || r.art?.[0] === got.mappers?.favCover?.[places.mappers.get(r.id)] ? 'titles' : 'art';
-    if (r.art && !r.art[1] && !TITLES.has(r.art[0]) && !failed.has(file)) need(file);
+    if (!r.art || r.art[1] || TITLES.has(r.art[0])) return;
+    const file = PAGE.titles[r.art[0] % PAGE.titles.length];
+    if (asked.has(file) || failed.has(file)) return;
+    asked.add(file);
+    // One that came is never asked for again: after an update it can lack a name this page still wants.
+    getFile(file).then(keepTitles).catch(() => { failed.add(file); asked.delete(file); }).then(() => { if (Stage.rows.length) Stage.paint(); });
 };
 const factsOf = r => { needTitle(r); return facts(r); };
 const facts = r => r.id2 ? [['mode', MODE_NAMES[r.mode]]] : otherBoards().flatMap(b => {

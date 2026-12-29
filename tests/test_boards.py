@@ -12,6 +12,15 @@ FIGURES = {'mappers': ('mappers', ['ownPlays', 'ownLovedPlays', 'guestPlays', 'g
            'favs': ('mappers', ['favs', 'lovedFavs']), 'sets': ('profiles', ['rankedSets', 'lovedSets'])}
 
 
+
+def titles(files):
+    """{mapset: [title, artist]}, each looked for where the page looks: static/boards.js, needTitle."""
+    parts = [f for name, f in sorted(files.items()) if name.startswith('titles/')]
+    named = {sid: name for part in parts for sid, *name in part}
+    assert all(sid in {i for i, *_ in parts[sid % len(parts)]} for sid in named)
+    return named
+
+
 class TopTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -84,16 +93,17 @@ class TopTests(unittest.TestCase):
     def test_the_whole_boards_show_the_same_maps_and_can_name_them(self):
         mappers, duos, top = self.files['mappers'], self.files['duos'], self.files['top']
         place = {uid: i for i, uid in enumerate(mappers['id'])}
-        named = {sid for sid, *_ in self.files['titles']}
+        named = titles(self.files)
         for row in top['favs']['rows']:
             other = mappers['favCover'].get(place[row['id']])
             self.assertEqual(row['art'] and row['art'][0], other or mappers['cover'][place[row['id']]] or None)
-            self.assertTrue(not other or other in named)
         first, second, modes, _, ids, newest, *_ = duos
         art = {(ids[a], ids[b], boards.MODES[m]): sid for a, b, m, sid in zip(first, second, modes, newest)}
         for row in top['duos']['rows']:
             self.assertEqual(row['art'][0] if row['art'] else 0, art[row['id'], row['id2'], row['mode']])
-        self.assertLessEqual(set(newest) - {0}, named)
+        for shown in newest, mappers['cover'], mappers['favCover'].values():
+            self.assertLessEqual(set(shown) - {0}, named.keys())
+        self.assertEqual(named, {sid: [s['title'], s['artist']] for sid, s in self.sets.items() if sid in named})
 
     def test_duos_with_and_without_others_and_trios(self):
         def mapset(day, *noms, mode='osu'):
@@ -120,7 +130,7 @@ class TopTests(unittest.TestCase):
         three = {(name(a, b, c), boards.MODES[m]): (n, sid) for a, b, c, m, n, sid in zip(*trios)}
         self.assertEqual(three, {((1, 2, 3), 'osu'): (2, 3), ((1, 2, 4), 'osu'): (1, 3),
                                  ((1, 3, 4), 'osu'): (1, 3), ((2, 3, 4), 'osu'): (1, 3)})
-        self.assertLessEqual({*newest, *other.values(), *trios[5]} - {0}, {sid for sid, *_ in files['titles']})
+        self.assertLessEqual({*newest, *other.values(), *trios[5]} - {0}, titles(files).keys())
 
     def test_a_name_someone_took_over_leads_to_the_new_owner(self):
         for order in ((1, 2), (2, 1)):

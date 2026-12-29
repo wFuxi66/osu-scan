@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 from flask_limiter import Limiter
 
-from osuscan.boards import FIRST_YEAR, featured_year
+from osuscan.boards import FIRST_YEAR, SHARDS, featured_year, shard
 from osuscan.osu import SITE_PER_MINUTE, Busy, NotFound, Osu, Unreadable
 from osuscan.published import Published
 from osuscan.scan import SCANS, scan
@@ -109,7 +109,8 @@ def leaderboard():
     # Links shared before the redesign left the board out when it was the nominators.
     board = asked.get('board') or ('bns' if 'mode' in asked or 'loved' in asked else 'mappers')
     top = content('top') or {}
-    return render_template('leaderboard.html', top={board: top[board]} if board in top else {})
+    return render_template('leaderboard.html', top={board: top[board]} if board in top else {},
+                           titles=[data(shard('titles', i)) for i in range(SHARDS['titles'])])
 
 
 @app.route('/years')
@@ -141,7 +142,7 @@ def old_preview_result(address):
 @limiter.exempt
 def published_file(address):
     name, _, asked = address.removesuffix('.json').partition('.')
-    known = name.partition('/')[0] in ('home', 'top', 'mappers', 'nominators', 'duos', 'art', 'titles', 'year')
+    known = name.partition('/')[0] in ('home', 'top', 'mappers', 'nominators', 'duos', 'titles', 'year')
     if not known or published.version(name) is None:
         return jsonify(error='No such data'), 404
     version, content = published.gzipped(name)

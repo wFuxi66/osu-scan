@@ -2,7 +2,7 @@
 {% from "_scene.html" import scene %}
 {% set page = 'boards' %}
 {% set scripts = ['people.js', 'stage.js', 'boards.js'] %}
-{% set files = {'mappers': data('mappers'), 'nominators': data('nominators'), 'duos': data('duos'), 'art': data('art'), 'titles': data('titles')} %}
+{% set files = {'mappers': data('mappers'), 'nominators': data('nominators'), 'duos': data('duos')} %}
 {# The first rows are in the page. With a filter in the address they are of no use, and the board itself is urgent. #}
 {% set whole = top and not request.args|reject('equalto', 'board')|list %}
 {% set star = (top.values()|first).rows|first if whole else none %}
@@ -46,4 +46,4 @@
 </dialog>
 {% endblock %}
 
-{% block data %}{{ {'files': files, 'top': top, 'updated': updated}|tojson }}{% endblock %}
+{% block data %}{{ {'files': files, 'titles': titles, 'top': top, 'updated': updated}|tojson }}{% endblock %}

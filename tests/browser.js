@@ -150,6 +150,17 @@ test('the names of maps are asked for again after a failure', async () => {
     assert.match(page.$('info').innerHTML, /Latest nomination together/);
 });
 
+test('a file that no longer has the name of a map is asked for once', async () => {
+    const page = await open('?board=duos&group=trios'), { titles } = pages.mappers, before = titles.map(file => answers[file]);
+    page.slow = /titles/;
+    for (const file of titles) answers[file] = [];
+    page.run('TITLES.clear(); asked.clear(); Stage.paint()');
+    const asked = page.asked.length;
+    await page.arrive();
+    assert.strictEqual(page.asked.length, asked);
+    titles.forEach((file, i) => answers[file] = before[i]);
+});
+
 test('of two hosts with one name, the most played is the one left out', async () => {
     const page = await open(), [first, second] = page.run('hosts()').values();
     page.run(`byName = null; got.mappers.name[places.mappers.get(${second})] = got.mappers.name[places.mappers.get(${first})]`);

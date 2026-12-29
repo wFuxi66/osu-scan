@@ -11,7 +11,7 @@ from .rules import BOARDS, COUNTED, MODES, NOMINATED, RANKED, credits, nominatio
 from .scan import entry
 
 FIRST_YEAR = 2007       # the year osu! ranked its first mapsets
-SHARDS = {'guests': 32, 'people': 128, 'ids': 32}
+SHARDS = {'guests': 32, 'people': 128, 'ids': 32, 'titles': 64}
 # The figures of a mapper, each split by mode. `guest*` is their work on other people's sets.
 PLAYS = ('ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays')
 HOSTED = ('rankedSets', 'lovedSets')
@@ -22,7 +22,7 @@ EXTRA = {'rankedSets': 'ranked', 'lovedSets': 'loved', 'guestSets': 'guest'}
 
 
 def shard(kind, key):
-    """The file that holds this person (by id) or this name (in lower case)."""
+    """The file that holds this person or mapset (by id) or this name (in lower case)."""
     number = key if isinstance(key, int) else crc32(key.encode())
     return f'{kind}/{number % SHARDS[kind]:02x}'
 
@@ -175,11 +175,14 @@ class Tally:
         sid = self.fav_art.get(uid, (0,))[-1]
         return 0 if sid == self.art.get(uid, (0,))[-1] else sid
 
-    def titles_file(self):
-        """The names of the sets only the favourites and the duos show; `art` has the others."""
-        shown = {self.other_favourite(uid) for uid in self.fav_art} | {
+    def title_files(self):
+        """The names of the sets the mappers and the duos show, in many files: a page needs a few names at a time."""
+        files = {f'titles/{i:02x}': [] for i in range(SHARDS['titles'])}
+        shown = {best[-1] for best in [*self.art.values(), *self.fav_art.values()]} | {
             best[-1] for groups in (self.duos, self.only_two, self.trios) for _, best in groups.values() if best}
-        return [self.title(sid) for sid in sorted(shown - {0})]
+        for sid in sorted(shown):
+            files[shard('titles', sid)].append(self.title(sid))
+        return files
 
     def duos_file(self):
         """[places in the ids, places again, places in MODES, how many sets, the ids, newest shared set,
@@ -327,7 +330,7 @@ def build(state):
     files = {f'year/{y}': tally.year_file(y) for y in range(FIRST_YEAR, now.year + 1)}
     top = tally.top_file(tally.everyone())
     files |= {'mappers': tally.mappers_file(), 'nominators': tally.nominators_file(), 'duos': tally.duos_file(),
-              'top': top, 'titles': tally.titles_file(),
+              'top': top,
               'art': {uid: tally.art_of(tally.art[uid]) for uid in sorted(tally.art)},
               'home': tally.home_file(files[f'year/{year}'], year, top)}
-    return files | tally.guest_files() | tally.people_files() | tally.id_files(), tally.totals()
+    return files | tally.title_files() | tally.guest_files() | tally.people_files() | tally.id_files(), tally.totals()
