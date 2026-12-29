@@ -12,8 +12,8 @@ rankings of every mapper and nominator.
 
 ## Features
 
-- **Scans** of any mapper: who made guest difficulties for them, whom they made some for, who
-  nominated their maps, and whose maps a nominator picks.
+- **Scans** of any mapper: their guest mappers, the hosts they guest-mapped for and the nominators of
+  their maps. For a nominator, the mappers they nominate most.
 - **Leaderboards** by plays, ranked sets, favourites, mapping subscribers and nominations, and of
   nominator duos. All but subscribers can be filtered by game mode.
 - **Years**: mapsets ranked, guest difficulties and nominations for each year since 2007.
