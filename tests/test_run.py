@@ -230,6 +230,7 @@ class RunTests(RunCase):
             self.world.advance(1)
             codes.append(self.run_it(fail=lambda q: 503 if 'osu.ppy.sh' in q.url else None))
         self.assertEqual((codes[0], codes[-1]), (0, 1), codes)
+        self.assertLess(self.world.counts['token'], 1 + 8 * 30, 'five failed reads are enough to stop')
         self.assertEqual(self.world.firebase.get('dev/v2/manifest')['updated'], updated, 'old data is not new')
         self.world.advance(1)
         self.assertEqual(self.run_it(), 0, self.log)
