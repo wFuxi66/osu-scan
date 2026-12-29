@@ -301,7 +301,11 @@ class Tally:
         files = {f'ids/{i:02x}': {} for i in range(SHARDS['ids'])}
         for uid, p in self.people.items():
             if p['name'] and not p['gone']:
-                files[shard('ids', p['name'].lower())][p['name'].lower()] = uid
+                name = p['name'].lower()
+                file = files[shard('ids', name)]
+                # Two can hold a name until the one who gave it up is read again: osu! confirmed the other later.
+                if name not in file or p['named'] >= self.people[file[name]]['named']:
+                    file[name] = uid
         return files
 
     def totals(self):

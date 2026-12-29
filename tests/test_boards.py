@@ -117,6 +117,14 @@ class TopTests(unittest.TestCase):
                                  ((1, 3, 4), 'osu'): (1, 3), ((2, 3, 4), 'osu'): (1, 3)})
         self.assertLessEqual({*newest, *other.values(), *trios[5]} - {0}, {sid for sid, *_ in files['titles']})
 
+    def test_a_name_someone_took_over_leads_to_the_new_owner(self):
+        for order in ((1, 2), (2, 1)):
+            kept = {**state.new(), 'updated': 1_800_000_000}
+            named = {1: 500, 2: 900}        # 1 was called Name when last asked, 2 is now
+            kept['people'] = {uid: {**state.person('Name'), 'named': named[uid]} for uid in order}
+            files, _ = boards.build(kept)
+            self.assertEqual([f['name'] for n, f in files.items() if n.startswith('ids/') and f], [2], order)
+
     def test_january_opens_on_the_year_that_just_ended(self):
         for date, year in (((2026, 12, 31), 2026), ((2027, 1, 31), 2026), ((2027, 2, 1), 2027)):
             self.assertEqual(boards.featured_year(datetime(*date, tzinfo=timezone.utc)), year)
