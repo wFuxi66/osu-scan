@@ -265,6 +265,16 @@ class ScanTests(WebCase):
         self.assertNotIn('not found', silent.get_json()['error'])
         self.assertIn('not found', missing.get_json()['error'])
 
+    def test_a_refresh_that_could_not_start_is_tried_again(self):
+        with self.world.installed():
+            before = site.published.current()
+            self.world.sleep(301)
+            with mock.patch.object(threading.Thread, 'start', side_effect=RuntimeError("can't start new thread")):
+                self.assertIs(site.published.current(), before)
+            with mock.patch.object(threading.Thread, 'start', autospec=True) as started:
+                site.published.current()
+            started.assert_called_once()
+
     def test_a_visitor_who_asks_too_much_is_told_so(self):
         answers = [self.client.post('/api/start_scan', headers={'X-Forwarded-For': f'{n}.1.1.1, 9.9.9.9'})
                    for n in range(11)]

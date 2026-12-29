@@ -30,7 +30,10 @@ class Published:
                 if self.manifest is None and time.monotonic() > self.look_again:
                     self._refresh()
         elif time.monotonic() > self.look_again and self.refreshing.acquire(blocking=False):
-            threading.Thread(target=self._refresh_and_release, daemon=True).start()
+            try:
+                threading.Thread(target=self._refresh_and_release, daemon=True).start()
+            except RuntimeError:        # no memory for a thread just now: the next visitor tries again
+                self.refreshing.release()
         if self.manifest is None:
             raise StoreError('nothing published yet')
         return self.manifest
