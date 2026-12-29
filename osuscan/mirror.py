@@ -5,7 +5,7 @@ import os
 
 from .store import file_name, pack
 
-BIG = ('mappers', 'nominators', 'duos', 'art', 'year')      # the rest is small, or only for the server
+BIG = ('mappers', 'nominators', 'duos', 'art', 'titles', 'year')      # the rest is small, or only for the server
 
 
 def write(folder, files, before):

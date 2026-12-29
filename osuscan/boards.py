@@ -42,8 +42,10 @@ class Tally:
         self.art = {}                           # {person: (is host, plays, set id)}
         self.guests = {}                        # {host: {guest: {mode: [plays, sets, loved plays]}}}
         self.nominated = defaultdict(Counter)   # {person: {mode: n}}
-        self.nominated_art = {}
+        self.fav_art = {}                       # {host: (favourites, set id)}
+        self.nominated_art = {}                 # {person: (still qualified, date, set id)}, their newest
         self.duos = Counter()                   # {(person, person, mode): sets}
+        self.duo_art = {}                       # the same as nominated_art, for the sets they share
         self.years = {}
         self.sets = state['sets']
         for sid, bset in self.sets.items():
@@ -89,6 +91,8 @@ class Tally:
                 self.art[uid] = max(self.art.get(uid, ()), (own, *cover))
             if own:     # people favourite a set, not a difficulty, so only its host gets them
                 self.mappers[uid]['lovedFavs' if loved else 'favs', mode] += bset['favs']
+                if cover:
+                    self.fav_art[uid] = max(self.fav_art.get(uid, ()), (bset['favs'], sid))
             if year:
                 board = 'ranked' if own else 'gds'
                 year[board][uid][mode] += 1
@@ -114,10 +118,12 @@ class Tally:
                  for uid in sorted(bset['noms'])}
         year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
         cover = (bset['plays'], sid) if bset['title'] and not bset['nsfw'] else None
+        # osu! does not date a nomination. What still waits to rank was nominated after what already has.
+        latest = (bset['status'] == 'qualified', bset['ranked'] or bset['updated'], sid)
         for uid, (mode, *_) in modes.items():
             self.nominated[uid][mode] += 1
             if cover:
-                self.nominated_art[uid] = max(self.nominated_art.get(uid, ()), cover)
+                self.nominated_art[uid] = max(self.nominated_art.get(uid, ()), latest)
             if year:
                 year['noms'][uid][mode] += 1
                 if cover:
@@ -126,7 +132,10 @@ class Tally:
         for i, (first, theirs) in enumerate(pairs):
             for second, others in pairs[i + 1:]:
                 if shared := next((m for m in theirs if m in others), None):
-                    self.duos[first, second, shared] += 1
+                    duo = first, second, shared
+                    self.duos[duo] += 1
+                    if cover:
+                        self.duo_art[duo] = max(self.duo_art.get(duo, ()), latest)
 
     # ---- The files ----
 
@@ -138,6 +147,8 @@ class Tally:
             'id': ids, 'name': [self.name(uid) for uid in ids],
             'subs': [self.people.get(uid, {}).get('subs', 0) for uid in ids],
             'cover': [self.art[uid][-1] if uid in self.art else 0 for uid in ids],
+            # Most people's favourite is their most played one too: only the others, by place.
+            'favCover': {i: sid for i, uid in enumerate(ids) if (sid := self.other_favourite(uid))},
             'figures': {f: {m: [self.mappers[uid][f, m] for uid in ids] for m in MODES} for f in PLAYS + SETS + FAVS},
             # Sets a profile counts and nobody can point to: in the total, under no mode.
             'extra': {f: {i: n for i, uid in enumerate(ids) if (n := self.people.get(uid, {}).get(
@@ -156,13 +167,24 @@ class Tally:
     def nominators(self):
         return sorted(self.nominated, key=lambda uid: (-sum(self.nominated[uid].values()), uid))
 
+    def other_favourite(self, uid):
+        """Someone's most favourited set, or 0 when it is their most played one."""
+        sid = self.fav_art.get(uid, (0,))[-1]
+        return 0 if sid == self.art.get(uid, (0,))[-1] else sid
+
+    def titles_file(self):
+        """The names of the sets only the favourites and the duos show; `art` has the others."""
+        shown = {self.other_favourite(uid) for uid in self.fav_art} | {best[-1] for best in self.duo_art.values()}
+        return [self.title(sid) for sid in sorted(shown - {0})]
+
     def duos_file(self):
-        """[places in the last list, places again, places in MODES, how many sets, the ids]."""
+        """[places in the ids, places again, places in MODES, how many sets, the ids, newest shared set]."""
         ids = self.nominators()
         at = {uid: i for i, uid in enumerate(ids)}
         duos = sorted(self.duos.items(), key=lambda d: (-d[1], d[0]))
         return [[at[a] for (a, _, _), _ in duos], [at[b] for (_, b, _), _ in duos],
-                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos], ids]
+                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos], ids,
+                [self.duo_art.get(duo, (0,))[-1] for duo, _ in duos]]
 
     def everyone(self):
         """{board: [(figure, person)]} with no filter on, highest first, in the order the page uses."""
@@ -195,18 +217,12 @@ class Tally:
         duos = sorted(self.duos.items(), key=lambda d: (-d[1], f'{self.name(d[0][0])} {self.name(d[0][1])}'.lower(), d[0]))
         boards['duos'] = {'total': len(duos), 'rows': [
             {'id': a, 'name1': self.name(a), 'id2': b, 'name2': self.name(b), 'mode': mode, 'v': n,
-             'art': self.cover_on('bns', a) or self.cover_on('bns', b)} for (a, b, mode), n in duos[:TOP]]}
+             'art': self.art_of(self.duo_art.get((a, b, mode)))} for (a, b, mode), n in duos[:TOP]]}
         return boards
 
     def cover_on(self, board, uid):
-        own = self.art.get(uid)
-        nominated = self.nominated_art.get(uid)
-        return self.art_of(*((nominated, own) if board == 'bns' else (own, nominated)))
-
-    def cover_of(self, figure, statuses, fits):
-        """The cover of the one mapset, of all that fit, with the most plays or favourites."""
-        return self.art_of(max(((s[figure], sid) for sid, s in self.sets.items() if s['status'] in statuses
-                                and s['title'] and not s['nsfw'] and fits(s)), default=None))
+        """The set a board is about: the newest nomination, the most favourited or the most played."""
+        return self.art_of({'bns': self.nominated_art, 'favs': self.fav_art}.get(board, self.art).get(uid))
 
     def year_file(self, number):
         year = self.years.get(number)
@@ -228,15 +244,8 @@ class Tally:
         all_time = []
         for board in ('mappers', 'sets', 'favs', 'subs', 'bns', 'duos'):
             for best in top[board]['rows'][:1]:
-                row = {'board': board, 'v': best['on'][board][0] if 'on' in best else best['v'],
-                       **{k: v for k, v in best.items() if k not in ('on', 'mode')}}
-                # These two are about one kind of map, which need not be the person's most played one.
-                if board == 'favs':
-                    row['art'] = self.cover_of('favs', BOARDS, lambda s: s['host'] == best['id']) or best['art']
-                if board == 'duos':
-                    pair = {best['id'], best['id2']}
-                    row['art'] = self.cover_of('plays', NOMINATED, lambda s: pair <= set(s['noms'])) or best['art']
-                all_time.append(row)
+                all_time.append({'board': board, 'v': best['on'][board][0] if 'on' in best else best['v'],
+                                 **{k: v for k, v in best.items() if k not in ('on', 'mode')}})
         return {'year': year, 'boards': {k: best_of(year_file[k]) for k in ('ranked', 'gds', 'noms')},
                 'all_time': all_time}
 
@@ -300,7 +309,7 @@ def build(state):
     files = {f'year/{y}': tally.year_file(y) for y in range(FIRST_YEAR, now.year + 1)}
     top = tally.top_file(tally.everyone())
     files |= {'mappers': tally.mappers_file(), 'nominators': tally.nominators_file(), 'duos': tally.duos_file(),
-              'top': top,
+              'top': top, 'titles': tally.titles_file(),
               'art': {uid: tally.art_of(tally.art[uid]) for uid in sorted(tally.art)},
               'home': tally.home_file(files[f'year/{year}'], year, top)}
     return files | tally.guest_files() | tally.people_files() | tally.id_files(), tally.totals()

@@ -70,9 +70,9 @@ function warm(r) {
 }
 
 const TITLES = new Map();       // {set id: [set id, title, artist]} for rows that only know the id
-function mapLine(r) {
+function mapLine(r, label = 'Most played map') {
     const [id, title, artist] = r.art && (r.art[1] ? r.art : TITLES.get(r.art[0])) || [];
-    return title ? `<p class="mapline">Most played map: <a href="https://osu.ppy.sh/beatmapsets/${id}" target="_blank" rel="noopener">${esc(artist)} - ${esc(title)}</a></p>` : '';
+    return title ? `<p class="mapline">${label}: <a href="https://osu.ppy.sh/beatmapsets/${id}" target="_blank" rel="noopener">${esc(artist)} - ${esc(title)}</a></p>` : '';
 }
 
 const searching = () => $('q').value.trim();
@@ -81,7 +81,7 @@ const Stage = {
     rows: [], picked: null, opt: {}, info: '',
     followed: null,     // whoever the visitor chose or searched for; without one, every board opens on its first place
 
-    // opt: { unit, total, where, facts(row) -> [[label, value, note]], empty: [text, button], stay }
+    // opt: { unit, total, map (what the picture is), where, facts(row) -> [[label, value, note]], empty: [text, button], stay }
     show(rows, opt) {
         const same = (a, b) => a.id === b.id && a.id2 === b.id2 && a.mode === b.mode;
         const alike = (a, b) => b && same(a, b) && a.v === b.v && a.rank === b.rank && a.art?.[0] === b.art?.[0];
@@ -187,7 +187,7 @@ const Stage = {
             + (this.rows.indexOf(r) > 2 ? '<button class="to-row" type="button" data-act="to-row"><span>↓ Show in list</span></button>' : '') + '</div>'
             + `<div class="mega">${rowLinks(r)}</div>`
             + `<div class="stats-row"><div class="main${num(r.v).length > 6 ? ' long' : ''}"><b>${num(r.v)}</b><span>${o.unit}</span></div>${facts}</div>`
-            + (r.id2 ? '' : mapLine(r));
+            + mapLine(r, o.map);
         if (info !== this.info) {       // the same words again would be read out again
             $('info').innerHTML = this.info = info;
             this.fit();

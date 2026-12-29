@@ -56,15 +56,43 @@ class TopTests(unittest.TestCase):
             best = sorted((sum(modes.values()) for _, modes, _ in self.years[str(home['year'])][board].values()), reverse=True)
             self.assertEqual([r['v'] for r in rows], best[:5], board)
 
-    def test_home_shows_the_map_each_category_is_about(self):
-        rows = {row['board']: row for row in self.files['home']['all_time']}
-        shown = [(sid, s) for sid, s in self.sets.items() if s['title'] and not s['nsfw']]
-        favourite, duo = rows['favs'], rows['duos']
-        hosted = {sid: s['favs'] for sid, s in shown if s['host'] == favourite['id'] and s['status'] in boards.BOARDS}
-        self.assertEqual(hosted[favourite['art'][0]], max(hosted.values()))
-        together = {sid: s['plays'] for sid, s in shown
-                    if {duo['id'], duo['id2']} <= set(s['noms']) and s['status'] in boards.NOMINATED}
-        self.assertEqual(together[duo['art'][0]], max(together.values()))
+    def test_each_board_shows_the_map_it_is_about(self):
+        shown = {sid: s for sid, s in self.sets.items() if s['title'] and not s['nsfw']}
+        nominated = {sid: s for sid, s in shown.items() if s['status'] in boards.NOMINATED}
+
+        def newest(people):
+            return max(((s['status'] == 'qualified', s['ranked'] or s['updated'], sid)
+                        for sid, s in nominated.items() if people <= set(s['noms'])), default=[None])[-1]
+
+        def favourite(uid):
+            return max(((s['favs'], sid) for sid, s in shown.items()
+                        if s['host'] == uid and s['status'] in boards.BOARDS), default=[None])[-1]
+
+        top = self.files['top']
+        # Two people can share sets in several modes: each of those rows is about its own mode.
+        modes = Counter((r['id'], r['id2']) for r in top['duos']['rows'])
+        for board, wanted in (('bns', lambda r: newest({r['id']})), ('favs', lambda r: favourite(r['id'])),
+                              ('duos', lambda r: newest({r['id'], r['id2']}))):
+            rows = [r for r in top[board]['rows'] if board != 'duos' or modes[r['id'], r['id2']] == 1]
+            self.assertGreater(len(rows), 5)
+            for row in rows:
+                self.assertEqual(row['art'] and row['art'][0], wanted(row), (board, row['id']))
+        for row in self.files['home']['all_time']:
+            self.assertEqual(row['art'], top[row['board']]['rows'][0]['art'], row['board'])
+
+    def test_the_whole_boards_show_the_same_maps_and_can_name_them(self):
+        mappers, duos, top = self.files['mappers'], self.files['duos'], self.files['top']
+        place = {uid: i for i, uid in enumerate(mappers['id'])}
+        named = {sid for sid, *_ in self.files['titles']}
+        for row in top['favs']['rows']:
+            other = mappers['favCover'].get(place[row['id']])
+            self.assertEqual(row['art'] and row['art'][0], other or mappers['cover'][place[row['id']]] or None)
+            self.assertTrue(not other or other in named)
+        first, second, modes, _, ids, newest = duos
+        art = {(ids[a], ids[b], boards.MODES[m]): sid for a, b, m, sid in zip(first, second, modes, newest)}
+        for row in top['duos']['rows']:
+            self.assertEqual(row['art'][0] if row['art'] else 0, art[row['id'], row['id2'], row['mode']])
+        self.assertLessEqual(set(newest) - {0}, named)
 
     def test_january_opens_on_the_year_that_just_ended(self):
         for date, year in (((2026, 12, 31), 2026), ((2027, 1, 31), 2026), ((2027, 2, 1), 2027)):

@@ -20,7 +20,7 @@ const BOARDS = {
             'The counts are updated every hour.'],
     },
     favs: {
-        tab: 'Most favourited', unit: 'favourites', on: ['mode', 'loved'], files: ['mappers'],
+        tab: 'Most favourited', unit: 'favourites', on: ['mode', 'loved'], files: ['mappers'], map: 'Most favourited map',
         desc: 'Favourites on the ranked and loved sets they hosted.',
         notes: ['People favourite a set, not a difficulty, so only the host gets them.',
             'osu! shows no total like this one, so it is our own sum.',
@@ -33,13 +33,13 @@ const BOARDS = {
             'Only mappers with a ranked or loved set are listed.'],
     },
     bns: {
-        tab: 'Top nominators', unit: 'nominations', on: ['mode'], files: ['nominators'],
+        tab: 'Top nominators', unit: 'nominations', on: ['mode'], files: ['nominators'], map: 'Latest nomination',
         desc: 'Who pushes the most mapsets through to ranked.',
         notes: ['The nominated count on a profile: ranked, approved and qualified sets whose nomination still stands.',
             'Accounts osu! hides have no profile, so theirs are counted from the set pages that name them and can run a little short.'],
     },
     duos: {
-        tab: 'Nominator duos', unit: 'sets together', on: ['mode'], files: ['nominators', 'duos'],
+        tab: 'Nominator duos', unit: 'sets together', on: ['mode'], files: ['nominators', 'duos'], map: 'Latest nomination together',
         desc: 'The pairs who keep nominating the same mapsets.',
         notes: ['A set counts once for each pair of people who nominated it in the same mode.'],
     },
@@ -81,6 +81,7 @@ function need(...names) {
             if (content.id) places[name] = new Map(content.id.map((id, i) => [id, i]));
             if (name === 'nominators') keepTitles(content.art);
             if (name === 'art') keepTitles(Object.values(content));
+            if (name === 'titles') keepTitles(content);
         }).catch(() => failed.add(name)).then(() => { asked.delete(name); landed(name); });
     }
 }
@@ -91,7 +92,7 @@ function landed(name) {
         dropStrangers();
         if ($('leave-out-dialog').open) listHosts();
     }
-    if (name === 'art') { if (Stage.rows.length) Stage.paint(); return; }
+    if (name === 'art' || name === 'titles') { if (Stage.rows.length) Stage.paint(); return; }
     version++;
     render(true);
 }
@@ -156,9 +157,9 @@ function nominations() {
 }
 
 function artOf(b, id) {
-    const cover = got.mappers?.cover[places.mappers.get(id)];
-    const own = cover ? [cover] : null, nominated = got.nominators?.art[places.nominators.get(id)];
-    return (b === 'bns' ? nominated || own : own || nominated) || null;
+    if (b === 'bns') return got.nominators.art[places.nominators.get(id)];
+    const i = places.mappers.get(id), cover = b === 'favs' && got.mappers.favCover?.[i] || got.mappers.cover[i];
+    return cover ? [cover] : null;
 }
 
 function people(b) {
@@ -168,13 +169,13 @@ function people(b) {
 }
 
 function duos() {
-    const [first, second, modes, counts, ids] = got.duos, rows = [];
+    const [first, second, modes, counts, ids, newest] = got.duos, rows = [];
     // The two files can be one update apart, and then lack a name.
     const names = ids.map(id => got.nominators.name[places.nominators.get(id)] ?? `Unknown_${id}`);
     counts.forEach((v, i) => {
         const m = MODE_KEYS[modes[i]], a = first[i], b = second[i];
         if (mode === 'all' || m === mode) rows.push({ id: ids[a], id2: ids[b], name1: names[a], name2: names[b],
-            name: `${names[a]} ${names[b]}`, mode: m, v, art: artOf('bns', ids[a]) || artOf('bns', ids[b]) });
+            name: `${names[a]} ${names[b]}`, mode: m, v, art: newest?.[i] ? [newest[i]] : null });
     });
     return rows;
 }
@@ -182,7 +183,10 @@ function duos() {
 const fact = (b, v, place) => [UNITS[b], v > 99999 ? compact.format(v) : num(v), ordinal(place)];
 const otherBoards = () => Object.keys(UNITS).filter(b => b !== board);
 // The names of songs are a third of what this page downloads, and the first hundred rows bring their own.
-const needTitle = r => { if (!r.id2 && r.art && !r.art[1] && !TITLES.has(r.art[0]) && !failed.has('art')) need('art'); };
+const needTitle = r => {
+    const file = r.id2 || r.art?.[0] === got.mappers?.favCover?.[places.mappers.get(r.id)] ? 'titles' : 'art';
+    if (r.art && !r.art[1] && !TITLES.has(r.art[0]) && !failed.has(file)) need(file);
+};
 const factsOf = r => { needTitle(r); return facts(r); };
 const facts = r => r.id2 ? [['mode', MODE_NAMES[r.mode]]] : otherBoards().flatMap(b => {
     const i = places[BOARDS[b].files[0]]?.get(r.id), v = i === undefined ? 0 : valuesOf(b)[i];
@@ -225,13 +229,13 @@ function render(stay = false) {
 
     const here = cfg.files.every(name => got[name]);
     if (firstRows[board] && !filtered() && !(here && settled('mappers') && settled('nominators'))) {
-        return Stage.show(firstRows[board].rows, { unit: cfg.unit, total: firstRows[board].total, facts: factsThere, stay });
+        return Stage.show(firstRows[board].rows, { unit: cfg.unit, map: cfg.map, total: firstRows[board].total, facts: factsThere, stay });
     }
     if (cfg.files.some(name => failed.has(name))) return Stage.message('This board could not be loaded.', button('retry', 'Try again'));
     if (!here || waiting) return Stage.message('Loading the board…');
     const all = rowsOf(board);
     Stage.show(matching(all, query), {
-        unit: cfg.unit, total: all.length, facts: factsOf, stay,
+        unit: cfg.unit, map: cfg.map, total: all.length, facts: factsOf, stay,
         empty: query ? nobody(query, cfg.on.includes('mode') ? mode : 'all') : ['Nobody on this board.'],
     });
 }

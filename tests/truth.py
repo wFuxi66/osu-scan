@@ -32,6 +32,12 @@ def cover(sets):
     return best and [best.id, best.title, best.artist]
 
 
+def newest(sets):
+    """The latest nomination: what still waits to rank, then the last that ranked."""
+    best = max((s for s in sets if not s.nsfw), key=lambda s: (s.status == 'qualified', iso(s.ranked or s.updated), s.id), default=None)
+    return best and [best.id, best.title, best.artist]
+
+
 def rows(w, tally, art):
     out = [{'osu_id': u, 'username': w.users[u].name, 'by_mode': dict(m), **({'map': c} if (c := cover(art[u])) else {})}
            for u, m in tally.items()]
@@ -124,7 +130,7 @@ def boards(w):
         'gd_host_guests': {'hosts': {h: {'guests': g} for h, g in hosts.items()}},
         'leaderboard': {
                         'top_bns': sorted(({'osu_id': u, 'username': w.users[u].name, 'is_current': w.users[u].bn == 'current',
-                                            'total': sum(m.values()), 'by_mode': dict(m), 'map': cover(on[u])} for u, m in noms.items()),
+                                            'total': sum(m.values()), 'by_mode': dict(m), 'map': newest(on[u])} for u, m in noms.items()),
                                           key=lambda r: -r['total']),
                         'duos': duos},
         'bn_years': {'years': {y: {'noms': rows(w, t, {u: [s for s in on[u] if s.status in RANKED and iso(s.ranked)[:4] == y]
@@ -179,7 +185,7 @@ def figures_of_files(files):
            'guests': {(host, g, mode): (cell[0], cell[2]) for name, shard in files.items() if name.startswith('guests/')
                       for host, gs in shard.items() for g, modes in gs.items() for mode, cell in modes.items() if cell[0]},
            'duos': Counter()}
-    *duos, ids = files['duos']
+    *duos, ids, _ = files['duos']
     for a, b, _, count in zip(*duos):
         out['duos'][ids[a], ids[b]] += count
     for name, year in files.items():
