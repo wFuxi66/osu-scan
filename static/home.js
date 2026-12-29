@@ -106,6 +106,7 @@ let queue = [], paused = false, fetching = false;       // the queue holds [row,
 
 const busy = () => paused || running || document.hidden || scrollY > innerHeight / 2
     || narrow.matches       // phones: it is their mobile data
+    || matchMedia('(prefers-reduced-motion: reduce)').matches       // also when turned on just now
     || document.activeElement === $('who') || $('who').value;
 
 function showNext(loaded) {

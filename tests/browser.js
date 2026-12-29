@@ -23,7 +23,7 @@ async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body, 
     const elements = {}, $ = id => elements[id] ??= element(), waiting = [];
     const page = { ...element(), $, lost, slow, asked: [], address: search };
     $('page').textContent = JSON.stringify(years || pages[new URLSearchParams(search).get('board') || 'mappers']);
-    const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
+    const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800, scrollY: 0,
         location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
         matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener: page.addEventListener, scrollTo() { },
         document: { ...element(), getElementById: $, querySelector: element, querySelectorAll: what => what === 'dialog' ? [$('leave-out-dialog')] : [], createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
@@ -185,4 +185,13 @@ test('whoever is chosen stays in view when a tablet is turned', async () => {
     page.run('narrow.matches = false');
     page.fire('resize');
     assert.strictEqual(list.scrollTop, 30 * 77 - (700 - 77) / 2);
+});
+
+test('the pictures of the home page stop once less motion is asked for', async () => {
+    const page = await open();
+    page.run(fs.readFileSync(path.join(__dirname, '..', 'static', 'home.js'), 'utf8'));
+    page.run('narrow.matches = false; matchMedia = () => ({ matches: false })');
+    assert.ok(!page.run('busy()'));
+    page.run('matchMedia = () => ({ matches: true })');
+    assert.ok(page.run('busy()'));
 });
