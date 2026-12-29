@@ -20,6 +20,10 @@ class StoreError(Exception):
     """The database did not do what was asked. Its message never holds the secret in the URL."""
 
 
+class Unreachable(StoreError):
+    """No answer, or an error: asking again at once would only wait again."""
+
+
 class Firebase:
     def __init__(self, url, secret, namespace):
         self.old_url = f'{url.rstrip("/")}/{namespace}'       # where the versions before this one wrote
@@ -32,9 +36,9 @@ class Firebase:
             answer = self.session.request(method, f'{base or self.url}{path}.json', timeout=timeout,
                                           params={'auth': self.secret, **silent}, **kwargs)
         except requests.RequestException as e:
-            raise StoreError(f'Firebase, {method} {path or "/"}: {type(e).__name__}') from None
+            raise Unreachable(f'Firebase, {method} {path or "/"}: {type(e).__name__}') from None
         if answer.status_code not in (200, 204):
-            raise StoreError(f'Firebase, {method} {path or "/"}: answer {answer.status_code}')
+            raise Unreachable(f'Firebase, {method} {path or "/"}: answer {answer.status_code}')
         return answer
 
     def get(self, path, timeout=15):
@@ -91,9 +95,9 @@ def pack(content):
     return hashlib.sha256(content).hexdigest()[:12], content
 
 
-def read_manifest(store):
+def read_manifest(store, timeout=15):
     """{'files': {name: hash}, 'totals': {...}, 'updated': seconds...}, or None before the first one."""
-    manifest = store.get('manifest')
+    manifest = store.get('manifest', timeout)
     if manifest:
         # Firebase drops empty objects, and cannot hold a slash in a key.
         manifest = {'totals': {}, **manifest, 'files': dict(manifest['files'])}

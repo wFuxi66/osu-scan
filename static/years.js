@@ -3,8 +3,8 @@ const BOARDS = { ranked: ['Mapsets ranked', 'mapsets'], gds: ['Guest difficultie
 const params = new URLSearchParams(location.search);
 const linkedYear = Number(params.get('year'));
 let year = PAGE.files[linkedYear] ? linkedYear : PAGE.featured;
-let board = BOARDS[params.get('board')] ? params.get('board') : 'ranked';
-let mode = MODE_NAMES[params.get('mode')] ? params.get('mode') : 'all';
+let board = Object.hasOwn(BOARDS, params.get('board')) ? params.get('board') : 'ranked';
+let mode = Object.hasOwn(MODE_NAMES, params.get('mode')) ? params.get('mode') : 'all';
 let query = '';
 const loaded = {};              // year -> its data, 'loading' or 'failed'
 

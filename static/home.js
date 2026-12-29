@@ -56,7 +56,7 @@ form.addEventListener('submit', async e => {
 });
 $('stop').addEventListener('click', () => idle('Scan cancelled.'));
 // Back can land on this page exactly as it was left, frozen mid-scan.
-addEventListener('pageshow', () => idle());
+addEventListener('pageshow', e => { if (e.persisted) idle(); });
 
 /* ---- the winners ---- */
 

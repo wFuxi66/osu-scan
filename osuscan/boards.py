@@ -242,7 +242,8 @@ class Tally:
         people = {}
 
         def lists(uid):
-            return people.setdefault(uid, {'hosted': [], 'guest': [], 'nominated': []})
+            return people.setdefault(uid, {'hosted': [], 'guest': [], 'nominated': [],
+                                           'extra': self.people.get(uid, {}).get('extra', {})})
 
         for sid, s in self.sets.items():
             if s['status'] not in COUNTED:

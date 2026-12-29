@@ -2,6 +2,7 @@
 
 A read has three outcomes: the answer, NotFound, or Unreadable. An error is never an answer.
 """
+import copy
 import os
 import threading
 import time
@@ -89,10 +90,16 @@ class Osu:
         self.patience = patience
         self.deadline = None        # a time.monotonic() no read may go past
         self.session = requests.Session()
-        self.token, self.token_ends = None, 0.0
+        self.key = {'token': None, 'ends': 0.0}
         self.token_lock = threading.Lock()
         self.requests, self.seconds = Counter(), Counter()
         self.answers = 0            # reads osu! answered, also with "not found"
+
+    def within(self, seconds):
+        """The same client, with the same limit and key, whose reads all end `seconds` from now."""
+        same = copy.copy(self)
+        same.deadline = time.monotonic() + seconds
+        return same
 
     def _send(self, kind, weight, deadline, send):
         """One request with its waits and retries. Returns a response that is not an outage."""
@@ -123,7 +130,7 @@ class Osu:
 
     def _authorization(self, deadline):
         with self.token_lock:
-            if time.time() > self.token_ends:
+            if time.time() > self.key['ends']:
                 response = self._send('token', 1, deadline, lambda timeout: self.session.post(
                     f'{HOST}/oauth/token', timeout=timeout, data={
                         'client_id': os.environ.get('OSU_CLIENT_ID'),
@@ -133,9 +140,8 @@ class Osu:
                     raise Unreadable(f'osu! refused our key ({response.status_code}): check '
                                      'OSU_CLIENT_ID and OSU_CLIENT_SECRET')
                 answer = response.json()
-                self.token = answer['access_token']
-                self.token_ends = time.time() + answer.get('expires_in', 86400) - 300
-            return {'Authorization': f'Bearer {self.token}', 'Accept': 'application/json'}
+                self.key.update(token=answer['access_token'], ends=time.time() + answer.get('expires_in', 86400) - 300)
+            return {'Authorization': f"Bearer {self.key['token']}", 'Accept': 'application/json'}
 
     def get(self, path, kind, params=None, weight=1, holds=None):
         """The JSON of an answer. One without the key it should hold is broken, not empty."""
@@ -148,7 +154,7 @@ class Osu:
                 f'{API}/{path}', params=params, headers=headers, timeout=timeout))
             if response.status_code != 401:
                 break
-            self.token_ends = 0.0       # revoked early: one new token, one more try
+            self.key['ends'] = 0.0      # revoked early: one new token, one more try
         if response.status_code == 404:
             self.answers += 1
             raise NotFound(path)

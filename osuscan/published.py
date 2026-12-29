@@ -5,31 +5,32 @@ import threading
 import time
 
 from .boards import featured_year, shard
-from .store import StoreError, read_file, read_manifest
+from .store import StoreError, Unreachable, read_file, read_manifest
 
 REFRESH_AFTER = 300     # seconds; the data itself changes once an hour
 RETRY_AFTER = 30
+PATIENCE = 8            # for one read: a visitor is waiting, on one of few threads
+QUIET = 10              # after a read without an answer nobody asks again for this long
 
 
 class Published:
     def __init__(self, store):
         self.store = store
         self.manifest = None
-        self.files = {}         # {name: (version, gzipped JSON)}
+        self.files = {}         # {(name, version): (version, gzipped JSON)}
         self.parsed = {}        # {name: (version, content)} for the few the server reads itself
-        self.look_again = 0.0
+        self.look_again = self.quiet_until = 0.0
         self.refreshing = threading.Lock()
         self.reading = threading.Lock()
 
     def current(self):
         """The newest manifest we have. Raises StoreError when there has never been one."""
-        if time.monotonic() > self.look_again:
-            if self.manifest is None:
-                with self.refreshing:       # the first visitors wait for one read, not one each
-                    if self.manifest is None:
-                        self._refresh()
-            elif self.refreshing.acquire(blocking=False):
-                threading.Thread(target=self._refresh_and_release, daemon=True).start()
+        if self.manifest is None:
+            with self.refreshing:       # the first visitors wait for one read, not one each
+                if self.manifest is None and time.monotonic() > self.look_again:
+                    self._refresh()
+        elif time.monotonic() > self.look_again and self.refreshing.acquire(blocking=False):
+            threading.Thread(target=self._refresh_and_release, daemon=True).start()
         if self.manifest is None:
             raise StoreError('nothing published yet')
         return self.manifest
@@ -42,18 +43,27 @@ class Published:
         finally:
             self.refreshing.release()
 
+    def _ask(self, read, *args):
+        if time.monotonic() < self.quiet_until:
+            raise Unreachable('Firebase did not answer a moment ago')
+        try:
+            return read(self.store, *args, timeout=PATIENCE)
+        except Unreachable:
+            self.quiet_until = time.monotonic() + QUIET
+            raise
+
     def _refresh(self):
         self.look_again = time.monotonic() + RETRY_AFTER
-        manifest = read_manifest(self.store)
+        manifest = self._ask(read_manifest)
         if manifest is None:
             return
         # The files most visits need are here before anyone is told about them.
         first = self.manifest is None
         for name in () if first else ('home', 'top', 'mappers', 'nominators', 'art', f'year/{featured_year()}'):
-            if name in self.files:
+            if (name, self.manifest['files'].get(name)) in self.files:
                 self._read(manifest, name)
         self.manifest = manifest
-        self.files = {n: f for n, f in list(self.files.items()) if manifest['files'].get(n) == f[0]}
+        self.files = {k: f for k, f in list(self.files.items()) if manifest['files'].get(k[0]) == k[1]}
         self.parsed = {n: f for n, f in list(self.parsed.items()) if manifest['files'].get(n) == f[0]}
         self.look_again = time.monotonic() + REFRESH_AFTER
 
@@ -61,12 +71,12 @@ class Published:
         version = manifest['files'].get(name)
         if version is None:
             raise StoreError(f'{name} was never published')
-        known = self.files.get(name)
-        if not known or known[0] != version:
+        known = self.files.get((name, version))
+        if not known:
             with self.reading:
-                known = self.files.get(name)
-                if not known or known[0] != version:
-                    known = self.files[name] = version, read_file(self.store, name, version)
+                known = self.files.get((name, version))
+                if not known:
+                    known = self.files[name, version] = version, self._ask(read_file, name, version)
         return known
 
     def version(self, name):
@@ -77,6 +87,8 @@ class Published:
         manifest = self.current()
         try:
             return self._read(manifest, name)
+        except Unreachable:
+            raise
         except StoreError:
             # Our manifest can be older than the last clean-up: look once more, with a new one.
             with self.refreshing:
@@ -99,9 +111,9 @@ class Published:
     # ---- What the server itself looks up ----
 
     def person(self, uid):
-        """(their mapsets by kind, {id: name}) from the last update."""
+        """(their mapsets by kind and what osu! counts beyond them, {id: name}) from the last update."""
         file = self._shard('people', uid)
-        lists = file['people'].get(str(uid)) or {'hosted': [], 'guest': [], 'nominated': []}
+        lists = file['people'].get(str(uid)) or {'hosted': [], 'guest': [], 'nominated': [], 'extra': {}}
         return lists, {int(i): name for i, name in file['names'].items()}
 
     def id_of(self, name):

@@ -13,6 +13,7 @@ SCANS = {
     'gd_hosts': ('guest', ('guest',), 'host'),
     'bn': ('nominated', ('nominated',), 'host'),
 }
+MOST_PAGES = 5              # of a list, 100 mapsets each, newest first
 MOST_SINGLE_READS = 10      # new mapsets whose own page is read for one visitor
 
 
@@ -34,9 +35,12 @@ def find_person(osu, published, who):
         return profile['id'], profile['username'], profile, False
     except Unreadable as e:
         uid = who if isinstance(who, int) else published.id_of(typed)
-        if uid is None:
+        if uid is None and typed.isdecimal() and len(typed) < 12:
+            uid = int(typed)
+        name = published.person(uid)[1].get(uid) if uid else None
+        if not name:
             raise
-        return uid, published.person(uid)[1].get(uid, typed), None, not isinstance(e, Busy)
+        return uid, name, None, not isinstance(e, Busy)
 
 
 def scan(osu, published, mode, who):
@@ -51,7 +55,8 @@ def scan(osu, published, mode, who):
     unread, truncated = 0, silent
     for listing in lists if profile else ():
         ours = {sid for sid, s in sets.items() if kind != 'hosted' or s[1] == (listing == 'loved')}
-        new, gone, complete = changes(osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'])
+        new, gone, complete = changes(
+            osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'] - known['extra'].get(listing, 0))
         truncated |= not complete
         for sid in gone:
             del sets[sid]
@@ -63,13 +68,16 @@ def scan(osu, published, mode, who):
 
 
 def changes(osu, uid, listing, ours, count):
-    """What osu! lists beyond `ours` ({id: mapset}), what it no longer lists, and whether we saw
-    enough of it to be sure. Costs nothing while the count is the one we have."""
+    """What osu! lists beyond `ours` ({id: mapset}), what it no longer lists, and whether nothing
+    new can be missing. Costs nothing while the count is the one we have.
+
+    In a very long list, what left it is only found by the next update.
+    """
     theirs, new, offset = set(), {}, 0
     if count == len(ours):
         return new, set(), True
     try:
-        while True:
+        for _ in range(MOST_PAGES):
             page = osu.listing(uid, listing, offset)
             theirs.update(s['id'] for s in page)
             new.update((s['id'], s) for s in page if s['id'] not in ours and s['status'] in COUNTED)
@@ -79,8 +87,11 @@ def changes(osu, uid, listing, ours, count):
             if len(ours) + len(new) == count and count > len(theirs):
                 return new, set(), True         # newest first: the new ones explain the count
             offset += len(page)
+    except Busy:
+        pass
     except (Unreadable, NotFound):
         return new, set(), False
+    return new, set(), len(ours) + len(new) >= count
 
 
 def read_new(osu, answers, whom, names):

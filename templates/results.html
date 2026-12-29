@@ -30,8 +30,8 @@
     across {{ result.sets }} {{ kinds }} {{ 'set' if result.sets == 1 else 'sets' }}{% endif %}.</p>
 <div class="slant"><a href="/"><span>Scan someone else</span></a></div>
 {% if result.truncated %}
-<p class="notice">osu! stopped answering while listing {{ result.name }}’s sets, so some people are missing here. Run the
-    scan again in a minute for the full picture.</p>
+<p class="notice">The newest of {{ result.name }}’s sets could not be read just now, so some people can be missing here.
+    Run the scan again in a minute for the full picture.</p>
 {% endif %}
 {% if result.unread %}
 <p class="notice">{{ result.unread }} {{ 'set' if result.unread == 1 else 'sets' }} could not be read, so some people are

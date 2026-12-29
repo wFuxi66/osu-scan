@@ -3,6 +3,7 @@ import gzip
 import json
 import os
 import re
+import threading
 import unittest
 from unittest import mock
 
@@ -12,7 +13,7 @@ from helpers import Site, reveal, small
 FIREBASE = {'FIREBASE_URL': 'https://fake.firebaseio.test', 'FIREBASE_SECRET': 'secret'}
 with mock.patch('dotenv.load_dotenv'), mock.patch.dict(os.environ, FIREBASE):
     import app as site
-from osuscan.osu import Osu
+from osuscan.osu import Osu, Unreadable
 from osuscan.published import Published
 from osuscan.store import publish
 
@@ -156,7 +157,7 @@ class ScanTests(WebCase):
         address = '/results_view/' + self.scan(
             user.name, fail=lambda q: 500 if q.kind == 'listing' else None).get_json()['result']
         before = sum(self.world.counts.values())
-        self.assertIn('osu! stopped answering', self.ask(address).get_data(as_text=True))
+        self.assertIn('could not be read just now', self.ask(address).get_data(as_text=True))
         self.assertEqual(sum(self.world.counts.values()), before)
 
     def test_a_result_our_database_cannot_give_is_not_a_missing_page(self):
@@ -167,10 +168,29 @@ class ScanTests(WebCase):
     def test_many_visitors_get_our_own_data_and_no_false_alarm(self):
         site.osu = Osu(15, patience=20, queue=3)
         users = [u for u in self.world.users.values() if u.visible][:24]
-        for user in users:
-            address = self.scan(user.name).get_json()['result']
-            self.assertNotIn('osu! stopped answering', self.ask(f'/results_view/{address}').get_data(as_text=True))
+        for n, user in enumerate(users):
+            address = self.scan(user.name, headers={'X-Forwarded-For': f'9.9.9.{n}'}).get_json()['result']
+            self.assertNotIn('could not be read just now', self.ask(f'/results_view/{address}').get_data(as_text=True))
+        self.assertEqual(self.scan(str(users[0].id)).status_code, 200, 'an id we know')
         self.assertIn('Many people', self.scan('no one we know').get_json()['error'])
+
+    def test_a_hanging_osu_leaves_threads_for_the_pages(self):
+        began, held = threading.Barrier(5), threading.Event()
+
+        def hang(*_):
+            began.wait(5)
+            held.wait(5)
+            raise Unreadable('at last')
+        with mock.patch.object(site, 'scan', hang), self.world.installed():
+            waiting = [threading.Thread(target=self.client.application.test_client().post, args=('/api/start_scan',),
+                                        kwargs={'data': {'username': 'x', 'mode': 'gd'}}) for _ in range(4)]
+            [t.start() for t in waiting]
+            began.wait(5)
+            answer = self.client.post('/api/start_scan', data={'username': 'x', 'mode': 'gd'})
+            held.set()
+            [t.join() for t in waiting]
+        self.assertEqual(answer.status_code, 503)
+        self.assertIn('Many people', answer.get_json()['error'])
 
     def test_results_do_not_pile_up(self):
         for user in [u for u in self.world.users.values() if u.visible][:10]:
@@ -188,12 +208,13 @@ class ScanTests(WebCase):
 
     def test_a_visitor_who_asks_too_much_is_told_so(self):
         answers = [self.client.post('/api/start_scan', headers={'X-Forwarded-For': f'{n}.1.1.1, 9.9.9.9'})
-                   for n in range(31)]
-        self.assertEqual([a.status_code for a in answers], [400] * 30 + [429], 'a made-up first address changes nothing')
+                   for n in range(11)]
+        self.assertEqual([a.status_code for a in answers], [400] * 10 + [429], 'a made-up first address changes nothing')
         self.assertIn('Too many', answers[-1].get_json()['error'])
 
     def test_addresses_that_are_no_result(self):
-        for address in ('a2b9c1d0-1111-2222-3333-444455556666', 'gd-', 'gd-x', 'other-5', 'gd-99999999999'):
+        for address in ('a2b9c1d0-1111-2222-3333-444455556666', 'gd-', 'gd-x', 'other-5', 'gd-99999999999', 'gd-²',
+                        'gd-' + '9' * 5000):
             self.assertEqual(self.ask(f'/results_view/{address}').status_code, 404, address)
 
     def test_a_name_cannot_close_the_script_or_the_page(self):

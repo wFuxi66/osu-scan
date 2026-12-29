@@ -162,10 +162,17 @@ KEEP_RESULTS = 1800
 KEEP_PARTIAL = 60   # long enough to open the page of it
 RESULTS = {}        # {(scan, person's id): (until when, result)}
 RESULTS_LOCK = threading.Lock()
+SCANNING = threading.BoundedSemaphore(4)    # of the server's 8 threads: the pages need the rest
+SCAN_SECONDS = 25
 
 
 def run_scan(mode, typed):
-    result = scan(osu, published, mode, typed)
+    if not SCANNING.acquire(blocking=False):
+        raise Busy('every place is taken')
+    try:
+        result = scan(osu.within(SCAN_SECONDS), published, mode, typed)
+    finally:
+        SCANNING.release()
     now = time.monotonic()
     with RESULTS_LOCK:
         for key in [k for k, (until, _) in RESULTS.items() if now > until]:
@@ -176,7 +183,7 @@ def run_scan(mode, typed):
 
 
 @app.route('/api/start_scan', methods=['POST'])
-@limiter.limit('30 per minute')
+@limiter.limit('10 per minute')
 def start_scan():
     typed, mode = request.form.get('username', '').strip(), request.form.get('mode', 'gd')
     if not typed or mode not in SCANS:
@@ -196,7 +203,7 @@ def start_scan():
 @app.route('/results_view/<address>')
 def results_view(address):
     mode, _, uid = address.rpartition('-')
-    if mode not in SCANS or not uid.isdigit():      # an address from before results could be remade
+    if mode not in SCANS or not uid.isdecimal() or len(uid) > 11:     # an address from before results could be remade
         return render_template('results.html', expired=True), 404
     until, result = RESULTS.get((mode, int(uid)), (0, None))
     if not result or time.monotonic() > until:
