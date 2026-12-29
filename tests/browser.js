@@ -99,3 +99,13 @@ test('a list cut short says so, and can be asked for again', async () => {
     await page.settle();
     assert.ok(notice.hidden && page.run('got.mappers'));
 });
+
+test('a filter that is out of sight changes nothing', async () => {
+    for (const board of ['subs', 'bns', 'favs']) {
+        const page = await open('?loved=0&scope=guest&board=mappers' + (board === 'subs' ? '&mode=taiko' : ''));
+        await page.click('tabs', board);
+        if (board === 'favs') await page.click('loved', '1');       // that board has this one
+        const again = await open(page.address);
+        assert.strictEqual(page.$('info').innerHTML, again.$('info').innerHTML, board);
+    }
+});

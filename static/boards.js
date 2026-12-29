@@ -67,9 +67,12 @@ let board = param('board', Object.keys(BOARDS), ['mode', 'loved'].some(k => para
 let mode = param('mode', MODES.map(([k]) => k), 'all');
 // Null until one is picked: each board then opens on its own. A shared link that leaves hosts out is about guests.
 let scope = param('scope', SCOPES.map(([k]) => k), params.has('exclude') ? 'all' : null);
-const opensOn = b => BOARDS[b].opens || 'all', scopeOf = b => scope ?? opensOn(b);
+const opensOn = b => BOARDS[b].opens || 'all', scopeOf = b => answersTo('scope') && scope || opensOn(b);
 let group = param('group', GROUPS.map(([k]) => k), 'all');
 let withLoved = params.get('loved') !== '0';
+// A filter the open board does not have is out of sight, so the figures next to it leave it alone too.
+const answersTo = filter => BOARDS[board].on.includes(filter);
+const modeNow = () => answersTo('mode') ? mode : 'all', lovedNow = () => withLoved || !answersTo('loved');
 let query = '';
 
 /* ---- files ---- */
@@ -122,14 +125,14 @@ const canLeaveOut = () => BOARDS[board].on.includes('leaveOut') && scopeOf(board
 // Working out and sorting everybody is only worth redoing when a filter or the data changes.
 let version = 0, worked = { key: '' };
 function current() {
-    const key = [mode, scope, group, withLoved, canLeaveOut(), version].join();
+    const key = [modeNow(), answersTo('scope') && scope, group, lovedNow(), canLeaveOut(), version].join();
     if (worked.key !== key) worked = { key, values: {}, rows: {} };
     return worked;
 }
 const valuesOf = b => current().values[b] ??= b === 'subs' ? got.mappers.subs : b === 'bns' ? nominations() : sums(b);
 const rowsOf = b => current().rows[b] ??= rankAll(b === 'duos' ? duos() : people(b));
 
-const modesOn = () => mode === 'all' ? MODE_KEYS : [mode];
+const modesOn = () => modeNow() === 'all' ? MODE_KEYS : [mode];
 
 function add(total, byMode) {
     for (const m of modesOn()) for (let i = 0; i < total.length; i++) total[i] += byMode[m][i];
@@ -139,11 +142,11 @@ function sums(b) {
     const { id, figures, extra } = got.mappers;
     const total = new Array(id.length).fill(0), guest = new Array(id.length).fill(0);
     for (const [side, loved, name] of SUMS[b]) {
-        if (loved && !withLoved || side !== 'any' && scopeOf(b) !== 'all' && side !== scopeOf(b)) continue;
+        if (loved && !lovedNow() || side !== 'any' && scopeOf(b) !== 'all' && side !== scopeOf(b)) continue;
         const into = side === 'guest' ? guest : total;
         add(into, figures[name]);
         // Sets a profile counts under no mode.
-        if (mode === 'all') for (const [i, n] of Object.entries(extra[name] || {})) into[i] += n;
+        if (modeNow() === 'all') for (const [i, n] of Object.entries(extra[name] || {})) into[i] += n;
     }
     if (canLeaveOut()) for (const host of leftOut) for (const [who, byMode] of Object.entries(host.guests || {})) {
         const i = places.mappers.get(Number(who));
@@ -249,7 +252,7 @@ function render(stay = false) {
     const all = rowsOf(board);
     Stage.show(matching(all, query), {
         unit: cfg.unit, map: cfg.map, total: all.length, facts: factsOf, stay,
-        empty: query ? nobody(query, cfg.on.includes('mode') ? mode : 'all') : ['Nobody on this board.'],
+        empty: query ? nobody(query, modeNow()) : ['Nobody on this board.'],
     });
 }
 
