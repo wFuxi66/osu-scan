@@ -80,3 +80,13 @@ test('a board opens on its first place, also when its file came in late', async 
     await chosen.arrive();
     assert.strictEqual(chosen.run('Stage.picked.id'), id);
 });
+
+test('an address opens the board it was copied from', async () => {
+    const page = await open();
+    page.run(`leaveOut(${hosts[0]})`);
+    for (const scope of [null, 'all', 'own', 'guest']) for (const board of ['mappers', 'sets']) {
+        await page.click('tabs', board);
+        if (scope) await page.click('scope', scope);
+        assert.deepStrictEqual((await open(page.address)).rows(), page.rows(), page.address);
+    }
+});

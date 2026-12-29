@@ -214,13 +214,14 @@ const filtered = () => mode !== 'all' || group !== 'all' || scope !== null || !w
 
 function syncURL() {
     const p = new URLSearchParams({ board }), on = BOARDS[board].on;
-    if (scopeOf(board) !== opensOn(board) && on.includes('scope')) p.set('scope', scope);
+    // The ones that failed stay in the address, so that reloading tries them again.
+    const hosts = on.includes('leaveOut') ? [...leftOut.map(h => h.id), ...notLeftOut] : [];
+    // With hosts left out, an address that names no scope is read as `all`.
+    if (on.includes('scope') && scopeOf(board) !== (hosts.length ? 'all' : opensOn(board))) p.set('scope', scopeOf(board));
     if (mode !== 'all' && on.includes('mode')) p.set('mode', mode);
     if (!withLoved && on.includes('loved')) p.set('loved', '0');
     if (group !== 'all' && on.includes('group')) p.set('group', group);
-    // The ones that failed stay in the address, so that reloading tries them again.
-    const hosts = [...leftOut.map(h => h.id), ...notLeftOut];
-    if (hosts.length && on.includes('leaveOut')) p.set('exclude', hosts.join(','));
+    if (hosts.length) p.set('exclude', hosts.join(','));
     history.replaceState(null, '', `${location.pathname}?${p}`);
 }
 
