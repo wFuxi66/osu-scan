@@ -40,6 +40,7 @@ def load_state(store, manifest):
         copy = read_manifest(theirs)
         if copy and (state := states.parse(read_file(theirs, 'state', copy['files']['state'], timeout=180))):
             print(f'Starting from the state of {other}.', flush=True)
+            seed.give_names_back(state, getattr(store, 'get_old', lambda path: None))
             return state
     return seed.from_old_data(getattr(store, 'get_old', lambda path: None))
 

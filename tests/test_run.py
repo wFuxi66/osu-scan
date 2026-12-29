@@ -282,6 +282,16 @@ class RunTests(RunCase):
         self.assertIn('requests in', self.log)
 
 
+class NamesTests(unittest.TestCase):
+    def test_names_lost_to_a_deletion_come_back_from_the_old_boards(self):
+        people = {n: state.person(name) for n, name in ((1, 'DeletedUser_1'), (2, 'DeletedUser_2'), (3, 'Three'))}
+        old = {'mappers': {'mappers': [{'osu_id': 1, 'username': 'One'}, {'osu_id': 2, 'username': 'User_2'},
+                                       {'osu_id': 3, 'username': 'Older'}]}}
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.seed.give_names_back({'people': people}, old.get)
+        self.assertEqual([people[n]['name'] for n in (1, 2, 3)], ['One', 'DeletedUser_2', 'Three'])
+
+
 class SeedTests(RunCase):
     def new_world(self):
         world = World(1)

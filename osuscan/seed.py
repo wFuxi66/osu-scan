@@ -14,6 +14,18 @@ OLD_COUNTS = {'ranked': 'profile_ranked_sets', 'loved': 'profile_loved_sets', 'g
 PROFILES_WERE = 2 * 86400       # how old a profile could be when it was published
 
 
+def give_names_back(state, read):
+    """The first updates of 2026-12-29 called deleted accounts DeletedUser_<id>. The old boards still know them."""
+    lost = [uid for uid, p in state['people'].items() if p['name'] == f'DeletedUser_{uid}']
+    if not lost:
+        return
+    rows = ((read('mappers') or {}).get('mappers') or []) + ((read('leaderboard') or {}).get('top_bns') or [])
+    names = {row['osu_id']: row['username'] for row in rows if not row['username'].startswith(('User_', 'Unknown_'))}
+    for uid in lost:
+        state['people'][uid]['name'] = names.get(uid) or f'DeletedUser_{uid}'
+    print(f'Gave {sum(uid in names for uid in lost)} of {len(lost)} deleted accounts their name back.', flush=True)
+
+
 def moment(stamp):
     return int(datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp())
 

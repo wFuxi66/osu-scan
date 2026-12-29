@@ -284,7 +284,10 @@ class Update:
         """Free of charge: many answers name the people they mention."""
         uid, name = user.get('id'), user.get('username')
         if uid and name and name != '[deleted user]':
-            self.people.setdefault(uid, person()).update(name=name, named=self.now)
+            known = self.people.setdefault(uid, person())
+            # osu! calls a deleted account DeletedUser_<id>: the name it was known by says more.
+            if name != f'DeletedUser_{uid}' or not known['name']:
+                known.update(name=name, named=self.now)
 
     def read_authors(self):
         """Listings give one author per difficulty. This finds the others, 50 difficulties a time."""

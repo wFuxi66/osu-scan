@@ -238,6 +238,18 @@ class Forgotten(Case):
         self.assertEqual(self.figures(site)['names'][uid], before[uid])
         self.assertTrue(site.state()['people'][uid]['gone'])
 
+    def test_a_deleted_account_keeps_the_name_it_was_known_by(self):
+        site = Site(self.world)
+        uid = next(s.host for s in self.world.sets.values() if s.status == 'ranked' and self.world.users[s.host].visible)
+        before = site.state()['people'][uid]['name']
+        self.world.delete_user(uid)
+        work = Update(site.state(), None)
+        for name in (f'DeletedUser_{uid}', '[deleted user]'):       # what a map's page then calls them
+            work.learn_name({'id': uid, 'username': name})
+        self.assertEqual(work.people[uid]['name'], before)
+        site.wait(31 * 24, every=24)
+        self.assertEqual(self.figures(site)['names'][uid], before)
+
     def test_a_co_author_added_after_ranking_is_credited(self):
         site = Site(self.world)
         bset = next(s for s in self.world.sets.values() if s.status == 'ranked' and len(s.maps) == 1)
