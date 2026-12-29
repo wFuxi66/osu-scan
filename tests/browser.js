@@ -18,18 +18,20 @@ function element() {
 }
 
 // `lost` and `slow` match the addresses that fail and the ones that wait for `arrive`. Both can change on the way.
-async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '' } = {}) {
+// `body` makes what the copy of the files sends.
+async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body } = {}) {
     const elements = {}, $ = id => elements[id] ??= element(), waiting = [];
     const page = { $, lost, slow, asked: [], address: search };
     $('page').textContent = JSON.stringify(pages[new URLSearchParams(search).get('board') || 'mappers']);
-    const window = vm.createContext({ URLSearchParams, AbortController, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
+    const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
         location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
         matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener() { }, scrollTo() { },
         document: { ...element(), getElementById: $, querySelector: element, createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
-        fetch: async address => {
+        fetch: async (address, { signal } = {}) => {
             page.asked.push(address);
             if (page.slow.test(address)) await new Promise(done => waiting.push([address, done]));
             if (page.lost.test(address)) throw new TypeError('Failed to fetch');
+            if (mirror && address.startsWith(mirror)) return new Response(body(JSON.stringify(answers[address.slice(mirror.length)]), signal));
             return { ok: address in answers, status: 404, json: async () => structuredClone(answers[address]) };
         } });
     window.window = window;
@@ -67,6 +69,22 @@ test('our own server answers when the copy of the files does not', async () => {
     const page = await open('?board=sets&scope=guest', { mirror: 'https://copy.test', lost: /^https/ });
     assert.ok(page.asked.some(address => address.startsWith('https://copy.test/data/')));
     assert.ok(page.rows().length);
+});
+
+test('a copy that stops halfway is given up, one that is only slow is not', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const read = async pieces => {      // one piece every ten seconds
+        const page = await open('?board=sets&scope=guest', { mirror: 'https://copy.test', body: (text, signal) => new ReadableStream({ start(out) {
+            const bytes = new TextEncoder().encode(text), size = Math.ceil(bytes.length / 6);
+            signal.addEventListener('abort', () => out.error(signal.reason));
+            for (let i = 0; i < pieces; i++) setTimeout(() => { out.enqueue(bytes.slice(i * size, (i + 1) * size)); if (i === 5) out.close(); }, i * 10000);
+        } }) });
+        for (let s = 0; s < 70; s += 5) { t.mock.timers.tick(5000); await page.settle(); }
+        assert.ok(page.rows().length);
+        return page.asked.some(address => address.startsWith('/data/'));
+    };
+    assert.ok(await read(3));
+    assert.ok(!await read(6));
 });
 
 test('a board opens on its first place, also when its file came in late', async () => {

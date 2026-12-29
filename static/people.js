@@ -98,16 +98,21 @@ const day = (s, extra = {}) => new Date(s).toLocaleDateString('en-GB', { day: 'n
 const isOver = year => Boolean(PAGE.updated) && new Date(PAGE.updated).getUTCFullYear() > year;
 const getJSON = url => fetch(url).then(r => r.ok ? r.json() : Promise.reject(r.status));
 
-// The big files come from a copy elsewhere (MIRROR in app.py). If it lacks one, fails, or takes
-// PATIENCE ms to begin to answer, our own server has the same file.
-const MIRROR = document.documentElement.dataset.mirror, PATIENCE = 4000;
+// The big files come from a copy elsewhere (MIRROR in app.py). If it lacks one, fails, takes PATIENCE ms
+// to begin to answer or then sends nothing for STALLED ms, our own server has the same file.
+const MIRROR = document.documentElement.dataset.mirror, PATIENCE = 4000, STALLED = 15000;
 async function getFile(url) {
     if (MIRROR) {
-        const slow = new AbortController(), timer = setTimeout(() => slow.abort(), PATIENCE);
+        const slow = new AbortController();
+        let timer;
+        const allow = ms => { clearTimeout(timer); timer = setTimeout(() => slow.abort(), ms); };
+        allow(PATIENCE);
         try {
             const answer = await fetch(MIRROR + url, { signal: slow.signal });
-            clearTimeout(timer);
-            if (answer.ok) return await answer.json();
+            allow(STALLED);
+            // Every piece starts the wait again: a slow phone may take as long as it needs.
+            const pieces = new TransformStream({ transform(piece, out) { allow(STALLED); out.enqueue(piece); } });
+            if (answer.ok) return await new Response(answer.body.pipeThrough(pieces)).json();
         } catch { } finally { clearTimeout(timer); }
     }
     return getJSON(url);
