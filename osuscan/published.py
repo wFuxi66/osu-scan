@@ -1,0 +1,115 @@
+"""What the site knows: the published files, kept in memory and refreshed behind the visitors' backs."""
+import gzip
+import json
+import threading
+import time
+
+from .boards import featured_year, shard
+from .store import StoreError, read_file, read_manifest
+
+REFRESH_AFTER = 300     # seconds; the data itself changes once an hour
+RETRY_AFTER = 30
+
+
+class Published:
+    def __init__(self, store):
+        self.store = store
+        self.manifest = None
+        self.files = {}         # {name: (version, gzipped JSON)}
+        self.parsed = {}        # {name: (version, content)} for the few the server reads itself
+        self.look_again = 0.0
+        self.refreshing = threading.Lock()
+        self.reading = threading.Lock()
+
+    def current(self):
+        """The newest manifest we have. Raises StoreError when there has never been one."""
+        if time.monotonic() > self.look_again:
+            if self.manifest is None:
+                with self.refreshing:       # the first visitors wait for one read, not one each
+                    if self.manifest is None:
+                        self._refresh()
+            elif self.refreshing.acquire(blocking=False):
+                threading.Thread(target=self._refresh_and_release, daemon=True).start()
+        if self.manifest is None:
+            raise StoreError('nothing published yet')
+        return self.manifest
+
+    def _refresh_and_release(self):
+        try:
+            self._refresh()
+        except StoreError as e:         # the last good data stays up
+            print(e, flush=True)
+        finally:
+            self.refreshing.release()
+
+    def _refresh(self):
+        self.look_again = time.monotonic() + RETRY_AFTER
+        manifest = read_manifest(self.store)
+        if manifest is None:
+            return
+        # The files most visits need are here before anyone is told about them.
+        first = self.manifest is None
+        for name in () if first else ('home', 'top', 'mappers', 'nominators', 'art', f'year/{featured_year()}'):
+            if name in self.files:
+                self._read(manifest, name)
+        self.manifest = manifest
+        self.files = {n: f for n, f in list(self.files.items()) if manifest['files'].get(n) == f[0]}
+        self.parsed = {n: f for n, f in list(self.parsed.items()) if manifest['files'].get(n) == f[0]}
+        self.look_again = time.monotonic() + REFRESH_AFTER
+
+    def _read(self, manifest, name):
+        version = manifest['files'].get(name)
+        if version is None:
+            raise StoreError(f'{name} was never published')
+        known = self.files.get(name)
+        if not known or known[0] != version:
+            with self.reading:
+                known = self.files.get(name)
+                if not known or known[0] != version:
+                    known = self.files[name] = version, read_file(self.store, name, version)
+        return known
+
+    def version(self, name):
+        return self.current()['files'].get(name)
+
+    def gzipped(self, name):
+        """(version, gzipped JSON) of a file. Raises StoreError when it cannot be read."""
+        manifest = self.current()
+        try:
+            return self._read(manifest, name)
+        except StoreError:
+            # Our manifest can be older than the last clean-up: look once more, with a new one.
+            with self.refreshing:
+                self._refresh()
+            if self.manifest is manifest or self.manifest['files'].get(name) == manifest['files'].get(name):
+                raise
+            return self._read(self.manifest, name)
+
+    def content(self, name):
+        version, data = self.gzipped(name)
+        known = self.parsed.get(name)
+        if not known or known[0] != version:
+            known = self.parsed[name] = version, json.loads(gzip.decompress(data))
+        return known[1]
+
+    def _shard(self, kind, key):
+        """Read without keeping the parsed copy: there are many, each needed for one visitor."""
+        return json.loads(gzip.decompress(self.gzipped(shard(kind, key))[1]))
+
+    # ---- What the server itself looks up ----
+
+    def person(self, uid):
+        """(their mapsets by kind, {id: name}) from the last update."""
+        file = self._shard('people', uid)
+        lists = file['people'].get(str(uid)) or {'hosted': [], 'guest': [], 'nominated': []}
+        return lists, {int(i): name for i, name in file['names'].items()}
+
+    def id_of(self, name):
+        return self._shard('ids', name.lower()).get(name.lower())
+
+    def guests_of(self, host):
+        """{guest: {mode: [plays, sets, loved plays]}} on one host's sets."""
+        return self._shard('guests', host).get(str(host)) or {}
+
+    def art(self, uid):
+        return self.content('art').get(str(uid))
