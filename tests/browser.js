@@ -1,0 +1,70 @@
+// Runs the scripts of the leaderboards against a page that only pretends. test_browser.py starts it, and
+// sends what the site answers and what every filter has to show. Nothing is drawn: layout.js looks at that.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const test = require('node:test');
+const vm = require('vm');
+
+const { pages, answers, hosts, cases } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const SCRIPTS = ['people', 'stage', 'boards'].map(name => path.join(__dirname, '..', 'static', `${name}.js`));
+
+function element() {
+    const heard = {};
+    return { style: { setProperty() { } }, dataset: {}, classList: { add() { }, contains: () => false }, children: [], innerHTML: '', textContent: '', value: '',
+        addEventListener: (type, use) => (heard[type] ??= []).push(use), fire: (type, event) => heard[type].forEach(use => use(event)),
+        querySelector: () => null, querySelectorAll: () => [], contains: () => false, getBoundingClientRect: () => ({ top: 0 }),
+        getContext: () => ({ drawImage() { } }), append() { }, replaceChildren() { }, insertBefore() { }, setAttribute() { }, focus() { } };
+}
+
+// `lost` and `slow` match the addresses that fail and the ones that wait for `arrive`. Both can change on the way.
+async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '' } = {}) {
+    const elements = {}, $ = id => elements[id] ??= element(), waiting = [];
+    const page = { $, lost, slow, asked: [], address: search };
+    $('page').textContent = JSON.stringify(pages[new URLSearchParams(search).get('board') || 'mappers']);
+    const window = vm.createContext({ URLSearchParams, AbortController, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
+        location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
+        matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener() { }, scrollTo() { },
+        document: { ...element(), getElementById: $, querySelector: element, createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
+        fetch: async address => {
+            page.asked.push(address);
+            if (page.slow.test(address)) await new Promise(done => waiting.push([address, done]));
+            if (page.lost.test(address)) throw new TypeError('Failed to fetch');
+            return { ok: address in answers, status: 404, json: async () => structuredClone(answers[address]) };
+        } });
+    window.window = window;
+    page.run = code => vm.runInContext(code, window);
+    page.settle = () => new Promise(done => setImmediate(done));
+    page.click = (row, k) => { $(row).fire('click', { target: { closest: () => ({ dataset: { k: String(k) } }) } }); return page.settle(); };
+    page.arrive = (which = /./) => { for (const [address, done] of waiting) if (which.test(address)) done(); return page.settle(); };
+    page.rows = () => Array.from(page.run('Stage.rows'), r => [r.id, r.v]);
+    for (const file of SCRIPTS) vm.runInContext(fs.readFileSync(file, 'utf8'), window, { filename: file });
+    await page.settle();
+    return page;
+}
+const sorted = rows => [...rows].sort(([a], [b]) => a - b);
+
+test('every filter shows the figures of the maps it leaves', async () => {
+    const plain = await open(), without = await open(`?exclude=${hosts}`);
+    for (const [board, mode, scope, loved, leaveOut, figures] of cases) {
+        const page = leaveOut ? without : plain;
+        await Promise.all([page.click('tabs', board), page.click('mode', mode), scope && page.click('scope', scope),
+            page.run('withLoved') !== loved && page.click('loved', '1')]);
+        assert.deepStrictEqual(sorted(page.rows()), sorted(Object.entries(figures).map(([id, v]) => [Number(id), v])), [board, mode, scope, loved, leaveOut].join());
+    }
+});
+
+test('the first rows are the ones the files give', async () => {
+    for (const board of Object.keys(pages)) {
+        const before = await open(`?board=${board}`, { slow: /^\/data/ }), first = before.rows();
+        await before.arrive();
+        assert.ok(first.length);
+        assert.deepStrictEqual(before.rows().slice(0, first.length), first, board);
+    }
+});
+
+test('our own server answers when the copy of the files does not', async () => {
+    const page = await open('?board=sets&scope=guest', { mirror: 'https://copy.test', lost: /^https/ });
+    assert.ok(page.asked.some(address => address.startsWith('https://copy.test/data/')));
+    assert.ok(page.rows().length);
+});
