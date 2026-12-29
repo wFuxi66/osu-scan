@@ -319,13 +319,8 @@ class World:
         limit = min(50, max(5, int(params.get('limit') or 50)))
         offset = max(0, min((int(params.get('page') or 1) - 1) * limit, 10000 - limit))   # past the end: the last page
         types = {v for k, v in request.query if k in ('type', 'types[]')} & EVENTS      # none known: no filter
-        since = params.get('min_date') and datetime.fromisoformat(params['min_date'][:10]).replace(tzinfo=UTC).timestamp()
-        until = params.get('max_date') and datetime.fromisoformat(params['max_date'][:10]).replace(
-            tzinfo=UTC).timestamp() + DAY
         order = range(len(self.events)) if params.get('sort') == 'id_asc' else range(len(self.events) - 1, -1, -1)
-        found = (i for i in order for e in [self.events[i]]
-                 if (not types or e[0] in types) and (not since or e[4] >= since) and (not until or e[4] < until)
-                 and str(e[1]) == params.get('beatmapset_id', str(e[1])))
+        found = (i for i in order if not types or self.events[i][0] in types)
         picked = list(itertools.islice(found, offset, offset + limit))
         people = {self.events[i][2] for i in picked} & self.users.keys()
         return 200, {'events': [self._event(i) for i in picked], 'reviewsConfig': {'max_blocks': 100},

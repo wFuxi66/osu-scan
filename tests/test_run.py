@@ -50,10 +50,10 @@ class RunCase(unittest.TestCase):
             self.assertNotIn(SECRET, self.log)
             self.assertNotIn('osu-secret', self.log)
 
-    def published(self, namespace='dev'):
+    def published(self):
         """Every file a visitor can reach, read back the way the site reads it."""
         with self.world.installed():
-            store = Firebase(URL, SECRET, namespace)
+            store = Firebase(URL, SECRET, 'dev')
             manifest = read_manifest(store)
             return {name: json.loads(gzip.decompress(read_file(store, name, version)), object_hook=numbers)
                     for name, version in manifest['files'].items() if name != 'state'}

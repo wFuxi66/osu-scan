@@ -59,8 +59,8 @@ class Site:
         return boards.build(self.state())[0]
 
 
-def small(seed=1):
-    return World(seed, users=60, sets=200)
+def small():
+    return World(users=60, sets=200)
 
 
 def reveal(world):

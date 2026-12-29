@@ -75,11 +75,11 @@ class ClientTests(unittest.TestCase):
                 self.took = time.monotonic() - began
                 self.world.fail(None)
 
-    def first_only(self, answer, kind='user'):
+    def first_only(self, answer):
         seen = []
 
         def fault(request):
-            if request.kind == kind and not seen:
+            if request.kind == 'user' and not seen:
                 seen.append(request)
                 return answer
         return fault

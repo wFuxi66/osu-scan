@@ -53,21 +53,17 @@ class Case(unittest.TestCase):
 
 
 class ScanTests(Case):
-    def check_everyone(self, figures=3):
+    def test_same_as_the_truth_for_one_request_each(self):
         costs, slow = Counter(), 0
         for user in self.visible():
             expected = truth.home(self.world, user.id)
             for mode in SCANS:
                 got = self.scan(mode, user.name)
-                rows = {r['id']: (r['v'], r['loved'], r['last'])[:figures] for r in got['rows']}
-                self.assertEqual(rows, {who: e[:figures] for who, e in expected[NAMES[mode]].items()}, (mode, user.id))
+                rows = {r['id']: (r['v'], r['loved'], r['last']) for r in got['rows']}
+                self.assertEqual(rows, expected[NAMES[mode]], (mode, user.id))
                 self.assertEqual((got['unread'], got['truncated']), (0, False), (mode, user.id))
                 costs[self.asked] += 1
                 slow += self.took > 2
-        return costs, slow
-
-    def test_same_as_the_truth_for_one_request_each(self):
-        costs, slow = self.check_everyone()
         self.assertGreater(costs[1], 0.95 * sum(costs.values()), costs)
         self.assertEqual(slow, 0)
 
