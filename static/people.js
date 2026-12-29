@@ -36,7 +36,12 @@ function artImg(r, size, extra = '') {
 // The small picture shows at once, out of focus; the full one fades in over it.
 const sharpImg = (r, extra = '') => r.art ? `<img class="sharp" src="${cover(r, 'fullsize')}" alt="" ${extra}>` : '';
 // These events do not bubble, but they can be caught on the way down.
-document.addEventListener('load', e => { if (e.target.matches?.('.sharp')) e.target.classList.add('ready'); }, true);
+document.addEventListener('load', ({ target: img }) => {
+    if (!img.matches?.('.sharp')) return;
+    img.classList.add('ready');
+    // Hidden now, but its blur would still be worked out while the page scrolls.
+    if (img.parentElement.id === 'poster') setTimeout(() => img.previousElementSibling?.remove(), 600);
+}, true);
 document.addEventListener('error', ({ target: img }) => {
     if (img.tagName !== 'IMG') return;
     if (!img.dataset.instead) return img.remove();
@@ -45,12 +50,32 @@ document.addEventListener('error', ({ target: img }) => {
     delete img.dataset.instead;
 }, true);
 
+// The background is blurred once, small, and stretched. A CSS blur is worked out again and again while a phone scrolls.
+function paintBackdrop(r) {
+    const canvas = document.createElement('canvas'), at = canvas.getContext('2d'), img = new Image();
+    canvas.width = 96;
+    canvas.height = Math.round(96 * innerHeight / innerWidth);
+    const { width, height } = canvas;
+    img.onload = () => {
+        if (painted !== keyOf(r)) return;
+        const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight) * 1.08;
+        const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+        at.filter = `blur(${16 * width / innerWidth}px) saturate(1.25)`;
+        at.drawImage(img, (width - w) / 2, (height - h) / 2, w, h);
+        $('backdrop').replaceChildren(canvas);
+    };
+    const avatar = `https://a.ppy.sh/${r.id}`;
+    img.onerror = () => { img.onerror = null; img.src = avatar; };
+    img.src = r.art ? cover(r, 'card') : avatar;
+}
+
+const keyOf = r => r && `${r.art?.[0]}:${r.art ? '' : r.id}`;
 let painted = null;
 function paintScene(r) {
-    const key = r && `${r.art?.[0]}:${r.art ? '' : r.id}`;
+    const key = keyOf(r);
     if (key === painted) return;        // the same picture again would only blink
     painted = key;
-    $('backdrop').innerHTML = r ? artImg(r, 'card') : '';
+    if (r) paintBackdrop(r); else $('backdrop').innerHTML = '';
     $('poster').innerHTML = r ? artImg(r, 'card', 'class="preview"') + sharpImg(r, 'fetchpriority="high"') : '';
 }
 

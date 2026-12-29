@@ -110,6 +110,14 @@ class PageTests(WebCase):
         for page in ('/', '/leaderboard', '/years'):
             self.assertNotIn('fonts.g', self.ask(page).get_data(as_text=True))
 
+    def test_a_shared_link_has_a_picture_and_words(self):
+        for page in ('/', '/leaderboard', '/years'):
+            html = self.ask(page).get_data(as_text=True)
+            picture = re.search(r'property="og:image" content="https://[^/"]+(/static/card[^"]+)"', html)
+            self.assertEqual(self.ask(picture[1]).mimetype, 'image/jpeg')
+            self.assertRegex(html, r'og:title" content="[^"]{8,}"')
+            self.assertRegex(html, r'og:description" content="[^"]{40,200}"')
+
     def test_pages_cannot_be_framed_or_sniffed(self):
         headers = self.ask('/').headers
         self.assertNotIn("script-src 'unsafe", headers['Content-Security-Policy'])

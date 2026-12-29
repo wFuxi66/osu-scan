@@ -202,14 +202,11 @@ button {
     pointer-events: none;
 }
 
-.backdrop img {
+.backdrop canvas {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    filter: blur(16px) saturate(1.25);
-    transform: scale(1.08);
     animation: fade .5s;
 }
 
@@ -644,6 +641,7 @@ button {
 
 .track {
     position: relative;
+    contain: layout style;
 }
 
 /* The way back to first place, over the fading end of the list. */
@@ -690,6 +688,7 @@ button {
     height: 70px;
     margin-left: var(--x);
     padding: 0;
+    contain: strict;
     overflow: hidden;
     border: 0;
     border-radius: 9px;
@@ -1361,6 +1360,19 @@ footer .support span {
         height: auto;
         overflow: visible;
         overflow-x: clip;
+    }
+
+    /* The picture is as tall as the screen and stays there. The page is as tall as its list, up to 1.3 million pixels. */
+    .backdrop {
+        overflow: clip;
+    }
+
+    .backdrop canvas {
+        display: block;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        height: 100lvh;
     }
 
     .poster {

@@ -8,6 +8,8 @@
 {% set preload = [mirror ~ (files.get(request.args.get('year')) or files[featured|string])] %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
+{% block about %}Who ranked the most mapsets, made the most guest difficulties and nominated the most, for every year since 2007.{% endblock %}
+
 {% block content %}
 {% call(part) scene() %}
 {% if part == 'head' %}

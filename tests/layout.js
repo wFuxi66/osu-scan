@@ -56,6 +56,10 @@ function look() {
     const page = document.querySelector('dialog[open]') || document;
     const all = selector => [...page.querySelectorAll(selector)].filter(seen);
 
+    for (const e of document.querySelectorAll('main *')) {
+        if (e.offsetHeight > innerHeight * 3 && getComputedStyle(e).filter !== 'none') found.add(`a blur this tall makes a phone lag: ${name(e)}`);
+        if (e.tagName === 'IMG' && e.offsetHeight > innerHeight * 3) found.add('a picture as tall as the list makes a phone lag');
+    }
     if (document.documentElement.scrollWidth > innerWidth + 1) found.add('the page scrolls sideways');
     for (const e of all('a, button, input:not([type=radio]), label')) {
         const r = box(e);

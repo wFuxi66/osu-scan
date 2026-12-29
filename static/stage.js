@@ -89,6 +89,7 @@ const Stage = {
         $('said').textContent = '';
         if (opt.stay && known && before.length) {
             // The same board with more behind it: whatever is on screen stays where it is.
+            this.first = null;
             for (const p of document.querySelectorAll('.panel')) if (!alike(before[p.dataset.i], rows[p.dataset.i])) p.remove();
             document.querySelector('.track').style.height = `${rows.length * rowHeight()}px`;
             this.draw();
@@ -113,6 +114,7 @@ const Stage = {
         if (!track) return;
         track.style.height = `${this.rows.length * rowHeight()}px`;
         track.innerHTML = '';
+        this.first = null;
         this.draw();
     },
     // How far the list has moved past the top of what is showing it.
@@ -125,8 +127,14 @@ const Stage = {
         const track = document.querySelector('.track');
         if (!track) return;
         const row = rowHeight(), offset = this.offset(), height = phone() ? innerHeight : $('carousel').clientHeight;
-        const first = Math.max(0, Math.floor(offset / row) - 4);
-        const last = Math.min(this.rows.length - 1, Math.ceil((offset + height) / row) + 4);
+        // A phone gets them four at a time and well ahead: adding one costs about as much as adding four.
+        const [group, spare] = phone() ? [4, 8] : [1, 4];
+        const first = Math.max(0, Math.floor((offset / row - spare) / group) * group);
+        const last = Math.min(this.rows.length, Math.ceil(((offset + height) / row + spare) / group) * group + (group === 1)) - 1;
+        this.jumpButton(offset);
+        if (phone() && first === this.first && last === this.last) return;
+        this.first = first;
+        this.last = last;
         // Read before anything is written, or every row would lay the page out again.
         const curve = phone() ? null : this.curve(height);
         const there = new Map();
@@ -142,7 +150,6 @@ const Stage = {
             }
             if (curve) p.style.setProperty('--c', `${curve(i * row + row / 2 - offset).toFixed(1)}px`);
         }
-        this.jumpButton(offset);
     },
     panel(i) {
         const r = this.rows[i], p = document.createElement('button');
@@ -219,14 +226,18 @@ const Stage = {
         this.draw();
     },
     jumpButton(offset) {
-        $('jump').hidden = offset <= rowHeight() * 4;
+        const hidden = offset <= rowHeight() * 4;
+        if ($('jump').hidden !== hidden) $('jump').hidden = hidden;
     },
 };
 
 $('jump').addEventListener('click', () => Stage.pick(0));
 // On a phone the rows that match are below the screen.
 $('q').addEventListener('input', () => { if (phone()) document.querySelector('.filters').scrollIntoView(); });
-for (const target of [$('carousel'), window]) target.addEventListener('scroll', () => Stage.draw(), { passive: true });
+// Once per frame, however many scroll events there are.
+let drawing = 0;
+const drawSoon = () => { drawing ||= requestAnimationFrame(() => { drawing = 0; Stage.draw(); }); };
+for (const target of [$('carousel'), window]) target.addEventListener('scroll', drawSoon, { passive: true });
 let laidOut = rowHeight();
 addEventListener('resize', () => {
     Stage.fit();
@@ -236,7 +247,7 @@ addEventListener('resize', () => {
 });
 document.fonts.ready.then(() => Stage.fit());
 $('carousel').addEventListener('click', e => { const p = e.target.closest('.panel'); if (p) Stage.pick(Number(p.dataset.i)); });
-$('carousel').addEventListener('pointerover', e => { const p = e.target.closest('.panel'); if (p) warm(Stage.rows[p.dataset.i]); });
+$('carousel').addEventListener('pointerover', e => { const p = e.pointerType === 'mouse' && e.target.closest('.panel'); if (p) warm(Stage.rows[p.dataset.i]); });
 document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;     // those belong to the browser
     const last = Stage.rows.length - 1, i = Stage.rows.indexOf(Stage.picked);
