@@ -3,16 +3,15 @@ name: Site Scan
 # Fills the Firebase prefix the site reads: `preprod/` from main (the name is historical),
 # `dev/` from any other branch.
 #
-# Both scans run at 00:00 UTC and the mapper scan again at 12:00. Each run re-reads a quarter
-# of the profiles, so an official count is about two days old at most. The other times are a
-# catch-up that only runs while mappers are still missing a subscriber figure, which is what a
+# Both scans run once a day at 00:00 UTC. Each run re-reads the profiles whose counts moved and
+# a quarter of the others, so a subscriber figure is about four days old at most. The other times
+# are a catch-up that only runs while mappers are still missing a subscriber figure, which is what a
 # newly added profile field looks like until every profile has been read once.
 on:
   schedule:
     - cron: '0 0 * * *'
-    - cron: '0 12 * * *'
     # Catch-up; skipped when there is no backlog.
-    - cron: '0 3,6,9,15,18,21 * * *'
+    - cron: '0 3,6,9,12,15,18,21 * * *'
   workflow_dispatch:
     inputs:
       scans:
@@ -95,8 +94,6 @@ jobs:
           elif [ "${{ github.event.schedule }}" = "0 0 * * *" ]; then
             mappers=yes
             bn=yes
-          elif [ "${{ github.event.schedule }}" = "0 12 * * *" ]; then
-            mappers=yes
           else
             missing=$(curl -s --compressed --max-time 120 \
               https://osu-scan.onrender.com/api/mappers_data \
