@@ -213,7 +213,7 @@ class RunTests(RunCase):
                     self.assertEqual(self.run_it(), 1, f'{times} after {hours} hours')
                     self.assertIn('Not published', self.log)
                 self.assertEqual(self.published(), before)
-        self.assertEqual(self.run_it(), 0, 'the mistake is gone, so nobody has to accept anything')
+        self.assertEqual(self.run_it(), 0, 'the mistake is gone and nothing grew since, so nobody has to accept anything')
         # A silence osu! or GitHub caused still explains more than an hour does.
         self.world.sleep(30 * 86400)
         times = 1.05

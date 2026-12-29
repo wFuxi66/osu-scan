@@ -20,7 +20,8 @@ runs, so it is only there to restart the chain.
 
 A skipped or interrupted update is made up for by the next one. Each update compares the profiles it
 reads with our own counts, and fails if more than one in ten disagree. Totals that change too much are
-not published; after reading why in the log, run the workflow with `accept`.
+not published; after reading why in the log, run the workflow with `accept`. That is also needed when the
+cause is gone but nothing was published for several days: by then ordinary growth is too much as well.
 
 ## Checking the layout
 
