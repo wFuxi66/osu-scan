@@ -28,13 +28,13 @@ def credits(s):
 
 
 def cover(sets):
-    best = max((s for s in sets if not s.nsfw), key=lambda s: (s.plays, s.id), default=None)
+    best = max(sets, key=lambda s: (s.plays, s.id), default=None)
     return best and [best.id, best.title, best.artist]
 
 
 def newest(sets):
     """The latest nomination: what still waits to rank, then the last that ranked."""
-    best = max((s for s in sets if not s.nsfw), key=lambda s: (s.status == 'qualified', iso(s.ranked or s.updated), s.id), default=None)
+    best = max(sets, key=lambda s: (s.status == 'qualified', iso(s.ranked or s.updated), s.id), default=None)
     return best and [best.id, best.title, best.artist]
 
 

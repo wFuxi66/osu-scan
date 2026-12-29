@@ -76,8 +76,7 @@ class Tally:
         year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
         if year:
             year['sets'] += 1
-        # Explicit covers stay off the boards.
-        cover = (bset['plays'], sid) if bset['title'] and not bset['nsfw'] and public else None
+        cover = (bset['plays'], sid) if bset['title'] and public else None
 
         for uid, mode in credits(bset).items():
             own = uid == host
@@ -117,7 +116,7 @@ class Tally:
         modes = {uid: nomination_modes(bset, uid, (self.people.get(uid) or {}).get('modes', ()))
                  for uid in sorted(bset['noms'])}
         year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
-        cover = (bset['plays'], sid) if bset['title'] and not bset['nsfw'] else None
+        cover = (bset['plays'], sid) if bset['title'] else None
         # osu! does not date a nomination. What still waits to rank was nominated after what already has.
         latest = (bset['status'] == 'qualified', bset['ranked'] or bset['updated'], sid)
         for uid, (mode, *_) in modes.items():

@@ -57,7 +57,7 @@ class TopTests(unittest.TestCase):
             self.assertEqual([r['v'] for r in rows], best[:5], board)
 
     def test_each_board_shows_the_map_it_is_about(self):
-        shown = {sid: s for sid, s in self.sets.items() if s['title'] and not s['nsfw']}
+        shown = {sid: s for sid, s in self.sets.items() if s['title']}
         nominated = {sid: s for sid, s in shown.items() if s['status'] in boards.NOMINATED}
 
         def newest(people):
