@@ -104,6 +104,10 @@ class TopTests(unittest.TestCase):
         kept['updated'] = 1_800_000_000
         kept['people'] = {uid: state.person(f'n{uid}') for uid in (1, 2, 3, 4, 9)}
         kept['sets'] = {1: mapset(1, 1, 2), 2: mapset(2, 1, 2, 3), 3: mapset(3, 1, 2, 3, 4), 4: mapset(4, 1, 3, mode='taiko')}
+        # Someone else nominated another mode of it: the two were still the only ones in theirs.
+        both = mapset(5, 2, 4)
+        kept['sets'][5] = {**both, 'maps': both['maps'] + [Map(50, 'taiko', 'ranked', 1, 9, '', [9])],
+                           'noms': {2: 'osu', 4: 'osu', 3: 'taiko'}}
         files, _ = boards.build(kept)
         first, second, modes, counts, ids, newest, alone, other, trios = files['duos']
         name = lambda *places: tuple(sorted(ids[p] for p in places))
@@ -112,6 +116,7 @@ class TopTests(unittest.TestCase):
         self.assertEqual(rows[(1, 2), 'osu'], (3, 3, 1, 1), 'three sets, one of them with nobody else')
         self.assertEqual(rows[(1, 3), 'osu'], (2, 3, 0, 0), 'never only the two of them')
         self.assertEqual(rows[(1, 3), 'taiko'], (1, 4, 1, 4))
+        self.assertEqual(rows[(2, 4), 'osu'], (2, 5, 1, 5))
         three = {(name(a, b, c), boards.MODES[m]): (n, sid) for a, b, c, m, n, sid in zip(*trios)}
         self.assertEqual(three, {((1, 2, 3), 'osu'): (2, 3), ((1, 2, 4), 'osu'): (1, 3),
                                  ((1, 3, 4), 'osu'): (1, 3), ((2, 3, 4), 'osu'): (1, 3)})

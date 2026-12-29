@@ -183,7 +183,7 @@ class Tally:
 
     def duos_file(self):
         """[places in the ids, places again, places in MODES, how many sets, the ids, newest shared set,
-        how many sets nobody else nominated, {row: the newest of those when it is another one}, trios].
+        how many sets nobody else nominated in that mode, {row: the newest of those when it is another one}, trios].
         The trios are [places, places, places, places in MODES, how many sets, newest]."""
         ids = self.nominators()
         at = {uid: i for i, uid in enumerate(ids)}
