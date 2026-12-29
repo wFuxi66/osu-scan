@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 import backup
+import global_scan
 
 
 class BackupTests(unittest.TestCase):
@@ -34,6 +35,13 @@ class BackupTests(unittest.TestCase):
         with mock.patch.object(backup, 'save_to_firebase', return_value=False) as put:
             self.assertFalse(backup.restore(self.file))
         self.assertEqual(put.call_count, 1)
+
+    def test_a_large_write_is_allowed(self):
+        # 2026-12-29: replacing the nomination index was refused as too big for one request.
+        with mock.patch.multiple(global_scan, FIREBASE_URL='https://example.invalid', FIREBASE_SECRET='s'), \
+                mock.patch.object(global_scan.requests, 'put') as put:
+            self.assertTrue(global_scan.save_to_firebase({'a': 1}, path='nomination_index'))
+        self.assertIn('writeSizeLimit=unlimited', put.call_args.args[0])
 
 
 if __name__ == '__main__':

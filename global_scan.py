@@ -38,9 +38,12 @@ def save_to_firebase(data, path='leaderboard'):
         return True
 
     path = remote_path(path)
-    url = f'{FIREBASE_URL}/{path}.json?auth={FIREBASE_SECRET}'
+    # Replacing the nomination index is over Firebase's default limit for one write.
+    url = f'{FIREBASE_URL}/{path}.json?auth={FIREBASE_SECRET}&writeSizeLimit=unlimited'
     try:
-        r = requests.put(url, json=data, timeout=30)
+        r = requests.put(url, json=data, timeout=60)
+        if not r.ok:
+            print(f"Firebase answered {r.status_code}: {' '.join(r.text.split())[:300]}")
         r.raise_for_status()
         print(f"Saved to Firebase at /{path}")
         return True
