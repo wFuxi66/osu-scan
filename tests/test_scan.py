@@ -171,6 +171,18 @@ class ScanTests(Case):
         self.assertEqual(partial['rows'], whole['rows'])
         self.assertTrue(partial['truncated'])
 
+    def test_a_counter_missing_from_a_profile_leaves_our_own_data(self):
+        user = max(self.visible(), key=lambda u: len(self.world.hosted[u.id]))
+        whole, real = self.scan('gd', user.name), Osu.profile
+        for without in (lambda a: a.pop('ranked_beatmapset_count'), lambda a: a.update(ranked_beatmapset_count=None)):
+            def profile(osu, who, key='id'):
+                answer = real(osu, who, key)
+                without(answer)
+                return answer
+            with mock.patch.object(Osu, 'profile', profile):
+                partial = self.scan('gd', user.name)
+            self.assertEqual((partial['rows'], partial['truncated']), (whole['rows'], True))
+
     def test_a_name_made_of_digits_is_a_name_first(self):
         named, other = self.visible()[:2]
         self.world.rename(named.id, str(other.id))

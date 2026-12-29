@@ -54,9 +54,12 @@ def scan(osu, published, mode, who):
     # With many visitors the last update alone answers: complete, and an hour old at most.
     unread, truncated = 0, silent
     for listing in lists if profile else ():
+        listed = profile.get(f'{listing}_beatmapset_count')
+        if listed is None:          # not the same as 0: nothing says whether we have them all
+            truncated = True
+            continue
         ours = {sid for sid, s in sets.items() if kind != 'hosted' or s[1] == (listing == 'loved')}
-        new, gone, complete = changes(
-            osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'], known['extra'].get(listing, 0))
+        new, gone, complete = changes(osu, uid, listing, ours, listed, known['extra'].get(listing, 0))
         truncated |= not complete
         for sid in gone:
             del sets[sid]
