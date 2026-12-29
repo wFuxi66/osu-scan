@@ -1,6 +1,7 @@
 """Each guard of the update on its own. Most mistakes would also heal later by another way, which
 is why the month in test_month.py does not notice when one of these is gone."""
 import os
+import random
 import tempfile
 import time
 import unittest
@@ -268,6 +269,11 @@ class StoreTests(unittest.TestCase):
                 store.publish(self.firebase, {'a': content}, {}, store.read_manifest(self.firebase))
                 now = store.read_manifest(self.firebase)
                 self.assertTrue(store.read_file(self.firebase, 'a', now['files']['a']))
+
+    def test_a_large_publish_is_accepted(self):
+        with self.world.installed():
+            store.publish(self.firebase, {'a': [random.Random(1).randbytes(1_500_000).hex()]}, {}, None)
+            self.assertTrue(store.read_manifest(self.firebase)['files']['a'])
 
     def test_a_damaged_file_is_refused(self):
         with self.world.installed():

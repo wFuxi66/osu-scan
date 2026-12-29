@@ -31,14 +31,16 @@ class Firebase:
         self.session = requests.Session()
 
     def _send(self, method, path, timeout, base=None, **kwargs):
-        silent = {'print': 'silent'} if method == 'PATCH' else {}       # else it sends all of it back
+        # Else it sends all of it back, and refuses a write over its default size limit.
+        options = {'print': 'silent', 'writeSizeLimit': 'unlimited'} if method == 'PATCH' else {}
         try:
             answer = self.session.request(method, f'{base or self.url}{path}.json', timeout=timeout,
-                                          params={'auth': self.secret, **silent}, **kwargs)
+                                          params={'auth': self.secret, **options}, **kwargs)
         except requests.RequestException as e:
             raise Unreachable(f'Firebase, {method} {path or "/"}: {type(e).__name__}') from None
         if answer.status_code not in (200, 204):
-            raise Unreachable(f'Firebase, {method} {path or "/"}: answer {answer.status_code}')
+            raise Unreachable(f'Firebase, {method} {path or "/"}: answer {answer.status_code} '
+                              f'{answer.text[:300]}')
         return answer
 
     def get(self, path, timeout=15):

@@ -874,6 +874,10 @@ class Firebase:
             body = json.dumps(request.json, allow_nan=False) if request.body is None else request.body
             body = body.encode() if isinstance(body, str) else body
             self.uploaded += len(body)
+            # The real one refused our 2 MB nomination index on 2026-12-29; its exact limit is not public.
+            if len(body) > 1_000_000 and request.params.get('writeSizeLimit') != 'unlimited':
+                return 400, (b'{"error":"Data to write exceeds the maximum size that can be modified '
+                             b'with a single request."}')
         elif request.method not in ('GET', 'DELETE'):
             raise NotImplementedError(f'firebase {request.method}')
         try:
