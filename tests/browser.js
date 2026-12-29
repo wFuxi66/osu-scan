@@ -21,11 +21,11 @@ function element() {
 // `body` makes what the copy of the files sends. With `years`, what the server writes into that page, it is that page.
 async function open(search = '', { lost = /^$/, slow = /^$/, mirror = '', body, years } = {}) {
     const elements = {}, $ = id => elements[id] ??= element(), waiting = [];
-    const page = { $, lost, slow, asked: [], address: search };
+    const page = { ...element(), $, lost, slow, asked: [], address: search };
     $('page').textContent = JSON.stringify(years || pages[new URLSearchParams(search).get('board') || 'mappers']);
     const window = vm.createContext({ URLSearchParams, AbortController, Response, TransformStream, setTimeout, clearTimeout, Image: class { }, navigator: {}, innerWidth: 400, innerHeight: 800,
         location: { search, pathname: '/leaderboard' }, history: { replaceState: (state, title, to) => page.address = to.replace('/leaderboard', '') },
-        matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener() { }, scrollTo() { },
+        matchMedia: () => ({ matches: true }), requestAnimationFrame() { }, addEventListener: page.addEventListener, scrollTo() { },
         document: { ...element(), getElementById: $, querySelector: element, querySelectorAll: what => what === 'dialog' ? [$('leave-out-dialog')] : [], createElement: element, documentElement: { dataset: { mirror } }, fonts: { ready: Promise.resolve() } },
         fetch: async (address, { signal } = {}) => {
             page.asked.push(address);
@@ -176,4 +176,13 @@ test('a year that is over does not wait for anybody', async () => {
     page.run('loaded[2010].noms = []');
     await page.click('tabs', 'noms');
     assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
+});
+
+test('whoever is chosen stays in view when a tablet is turned', async () => {
+    const page = await open(), list = page.$('carousel');
+    page.run('Stage.pick(30)');
+    Object.assign(list, { scrollTop: 0, clientHeight: 700, offsetTop: 0 });
+    page.run('narrow.matches = false');
+    page.fire('resize');
+    assert.strictEqual(list.scrollTop, 30 * 77 - (700 - 77) / 2);
 });

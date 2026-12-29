@@ -100,8 +100,6 @@ const Stage = {
         $('carousel').innerHTML = '<div class="track"></div>';
         this.paint();
         this.layout();
-        // Whoever is followed is on screen, wherever they stand on this board.
-        if (!phone()) this.reach(rows.indexOf(this.picked));
     },
     message(html, action = '') {
         this.rows = [];
@@ -117,6 +115,8 @@ const Stage = {
         track.style.height = `${this.rows.length * rowHeight()}px`;
         track.innerHTML = '';
         this.draw();
+        // Whoever is picked is on screen, wherever they stand on this board.
+        if (!phone()) this.reach(this.rows.indexOf(this.picked));
     },
     // How far the list has moved past the top of what is showing it.
     offset() {
