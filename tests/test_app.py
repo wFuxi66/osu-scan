@@ -15,9 +15,27 @@ with mock.patch('dotenv.load_dotenv'), mock.patch.dict(os.environ, FIREBASE):
     import app as site
 from osuscan.osu import NotFound, Osu, Unreadable
 from osuscan.published import Published
-from osuscan.store import publish
+from osuscan.store import StoreError, connect, publish
 
 BROWSER = {'Accept-Encoding': 'gzip'}
+
+
+class SettingsTests(unittest.TestCase):
+    def test_the_site_reads_without_the_key_and_the_update_does_not_write_without_it(self):
+        with mock.patch.dict(os.environ, {'FIREBASE_URL': FIREBASE['FIREBASE_URL'], 'FIREBASE_SECRET': ''}):
+            with mock.patch('requests.Session.request') as asked:
+                asked.return_value.status_code = 200
+                connect('preprod', only_reads=True).get('manifest')
+            self.assertFalse(asked.call_args.kwargs['params']['auth'])
+            with self.assertRaises(StoreError):
+                connect('preprod')
+
+    def test_visitors_behind_the_same_proxy_are_told_apart(self):
+        seen = set()
+        for n in (1, 2):
+            with site.app.test_request_context(headers={'CF-Connecting-IP': f'1.1.1.{n}', 'X-Forwarded-For': f'1.1.1.{n}, 10.0.0.1'}):
+                seen.add(site.visitor())
+        self.assertEqual(seen, {'1.1.1.1', '1.1.1.2'})
 
 
 class WebCase(unittest.TestCase):

@@ -35,7 +35,7 @@ class Firebase:
         options = {'print': 'silent', 'writeSizeLimit': 'unlimited'} if method == 'PATCH' else {}
         try:
             answer = self.session.request(method, f'{base or self.url}{path}.json', timeout=timeout,
-                                          params={'auth': self.secret, **options}, **kwargs)
+                                          params={'auth': self.secret or None, **options}, **kwargs)
         except requests.RequestException as e:
             raise Unreachable(f'Firebase, {method} {path or "/"}: {type(e).__name__}') from None
         if answer.status_code not in (200, 204):
@@ -81,9 +81,9 @@ class LocalFile:
             os.replace(f'{self.path}.tmp', self.path)
 
 
-def connect(namespace):
+def connect(namespace, only_reads=False):
     url, secret = os.environ.get('FIREBASE_URL'), os.environ.get('FIREBASE_SECRET')
-    if url and secret:
+    if url and (secret or only_reads):       # the database is open for reading
         return Firebase(url, secret, namespace)
     if url:
         raise StoreError('FIREBASE_URL is set and FIREBASE_SECRET is not.')

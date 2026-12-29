@@ -22,13 +22,15 @@ load_dotenv()
 app = Flask(__name__)
 FOREVER = 'public, max-age=31536000, immutable'
 
-published = Published(connect(os.environ.get('NEXT_FIREBASE_NS', 'preprod').strip('/')))
+published = Published(connect(os.environ.get('NEXT_FIREBASE_NS', 'preprod').strip('/'), only_reads=True))
 osu = Osu(SITE_PER_MINUTE, patience=20, queue=3)
 
 
 def visitor():
-    """Who the rate limits count. Only the last address was written by a machine we trust: the
-    ones before it are whatever the visitor claims."""
+    """Who the rate limits count. Render sits behind Cloudflare, which writes this header itself. Without
+    it, only the last forwarded address comes from a machine we trust: a visitor can invent the others."""
+    if address := request.headers.get('CF-Connecting-IP'):
+        return address
     forwarded = request.headers.get('X-Forwarded-For', '')
     return forwarded.split(',')[-1].strip() or request.remote_addr or '127.0.0.1'
 
