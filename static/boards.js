@@ -46,7 +46,6 @@ const BOARDS = {
             '“Trios” counts a set once for each three people who nominated it in the same mode.'],
     },
 };
-const UNITS = { mappers: 'plays', sets: 'mapsets', favs: 'favourites', subs: 'subscribers', bns: 'nominations' };
 // Who a row of the duos is: [key, label, title, description], the last two only when they differ from the board's.
 const GROUPS = [['all', 'All sets'], ['two', 'Only two', 'Nominator duos', 'The pairs who keep nominating the same mapsets, with nobody else.'],
     ['trios', 'Trios', 'Nominator trios', 'The threes who nominated the same mapsets.']];
@@ -192,8 +191,8 @@ function duos() {
     return rows;
 }
 
-const fact = (b, v, place) => [UNITS[b], v > 99999 ? compact.format(v) : num(v), ordinal(place)];
-const otherBoards = () => Object.keys(UNITS).filter(b => b !== board);
+const fact = (b, v, place) => [BOARDS[b].unit, v > 99999 ? compact.format(v) : num(v), ordinal(place)];
+const otherBoards = () => Object.keys(BOARDS).filter(b => b !== board && b !== 'duos');
 // The names of songs are a third of what this page downloads, and the first hundred rows bring their own.
 const needTitle = r => {
     const file = r.id2 || r.art?.[0] === got.mappers?.favCover?.[places.mappers.get(r.id)] ? 'titles' : 'art';
