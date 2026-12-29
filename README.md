@@ -1,60 +1,69 @@
 # osu!scan
 
-Analytical tool for osu! mappers to evaluate beatmap and nomination history.
+[![Tests](https://github.com/wFuxi66/osu-scan/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/wFuxi66/osu-scan/actions/workflows/tests.yml)
+[![Update](https://github.com/wFuxi66/osu-scan/actions/workflows/preprod_scan.yml/badge.svg?branch=main)](https://github.com/wFuxi66/osu-scan/actions/workflows/preprod_scan.yml)
 
-**Live instance:** [https://osu-scan.onrender.com](https://osu-scan.onrender.com)
+Mapping statistics for [osu!](https://osu.ppy.sh): who maps with whom, who nominates whom, and
+rankings of every mapper and nominator.
+
+**https://osu-scan.onrender.com**
+
+![Leaderboards](docs/images/leaderboards.webp)
 
 ## Features
-- Guest difficulty analysis (for users and hosts)
-- Beatmap Nominator activity and history tracking
-- Leaderboards:
-  - Nominators, by nominations (per mode)
-  - Nominator duos, by mapsets nominated together (per mode)
-  - Mappers, by all-time difficulty playcount (per mode, loved on/off)
-  - Mappers, by mapsets (per mode, loved on/off)
-  - Mappers, by favourites on the sets they hosted (per mode, loved on/off)
-  - Mappers, by mapping subscribers — no filters: a subscriber follows the
-    mapper, not a map
-  - On the plays and mapsets boards, leave hosts out: the guest difficulties
-    made on their sets stop counting for every guest mapper
-- Year rankings: mapsets ranked, guest difficulties and nominations for each year since 2007 (per mode)
-- An update every hour that reads only what changed
 
-## Setup
-1. Install dependencies: `pip install -r requirements.txt`
-2. Configure environment: Create `.env` based on `.env.example`:
-   - `OSU_CLIENT_ID` & `OSU_CLIENT_SECRET`: osu! API credentials
-   - `FIREBASE_URL` & `FIREBASE_SECRET`: Realtime database
-3. Run: `python app.py`
+- **Scans** of any mapper: who made guest difficulties for them, whom they made some for, who
+  nominated their maps, and whose maps a nominator picks.
+- **Leaderboards** by plays, ranked sets, favourites, mapping subscribers and nominations, and of
+  nominator duos. All but subscribers can be filtered by game mode.
+- **Years**: mapsets ranked, guest difficulties and nominations for each year since 2007.
 
-   Without the Firebase keys, everything is kept in `local_data.json`.
-4. Tests: `python -m unittest discover tests` (no network, no keys)
+| Scan | Years |
+|---|---|
+| ![Result of a scan](docs/images/result.webp) | ![Rankings of 2026](docs/images/years.webp) |
+
+## Running it locally
+
+You need Python 3.12 and an [osu! OAuth application](https://osu.ppy.sh/home/account/edit#oauth).
+
+```sh
+git clone https://github.com/wFuxi66/osu-scan.git
+cd osu-scan
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Put your client ID and secret in `.env`, and remove `FIREBASE_URL` and `FIREBASE_SECRET` to keep the data in a
+local file. Then fill it and start the site:
+
+```sh
+python -m osuscan.run   # the first run reads every ranked map, which takes hours
+python app.py           # http://localhost:5000
+```
+
+An interrupted first run continues where it stopped. The pages stay empty until it is done.
+
+Run the tests with `python -m unittest discover tests`. They need no network and no keys.
 
 ## How it works
-| File | Job |
+
+An hourly GitHub Actions job reads what changed on osu!, recomputes the rankings and publishes the
+files that differ to Firebase. The website, a Flask app on Render, serves those files and asks osu!
+only for what a scan needs on top.
+
+| | |
 |---|---|
-| `osuscan/osu.py` | The only client of the osu! API: limits, waits, retries |
-| `osuscan/update.py` | The hourly update: what is read, and how often |
-| `osuscan/rules.py` | The counting rules: who made a map, in which mode it counts |
-| `osuscan/state.py` | Everything the update remembers, in one file |
-| `osuscan/boards.py` | The state turned into the files the site shows |
-| `osuscan/store.py` | Firebase: many files and a manifest, published in one write |
-| `osuscan/run.py` | One update from start to end, and restoring a backup |
-| `osuscan/published.py`, `osuscan/scan.py`, `app.py` | The website and its scans |
+| `app.py` | The website |
+| `osuscan/osu.py` | osu! API client: rate limit and retries |
+| `osuscan/update.py` | What the hourly job reads, and how often |
+| `osuscan/rules.py` | What counts, for whom, and in which mode |
+| `osuscan/boards.py` | Turns the saved state into the published files |
+| `osuscan/store.py` | Reads and writes Firebase |
+| `osuscan/scan.py` | The scans |
 
-**The update** (`.github/workflows/preprod_scan.yml`) reads osu!'s list of events, then a small slice
-of everything else, so that each part comes round in time: plays within a week (the busiest maps
-daily), the 1,000 most followed profiles every two days, everyone within a month, names weekly.
-A run that was skipped or cut is made up for by the next one. An empty state makes it read
-everything once, which takes hours and publishes nothing before the end.
-Every run compares the profiles it reads with our own counts, and fails when over a tenth of them disagree.
+[docs/maintenance.md](docs/maintenance.md) covers how fresh each figure is, the two databases and
+restoring a backup.
 
-**Two databases**: `main` fills `preprod/`, which the live site reads; other branches fill `dev/`.
-To see `dev/` locally, set `NEXT_FIREBASE_NS=dev`. The boards are under `v2/` in each.
+## License
 
-**Going back**: each day's state is kept for 30 days with the workflow run that made it. Download
-it, wait until no update is running, then in PowerShell, with the Firebase keys in `.env`:
-`$env:FIREBASE_NS = 'preprod'; python -m osuscan.run restore state.json.gz`
-
-## Technical Stack
-Python, Flask, osu! API v2, Firebase Realtime Database, GitHub Actions, Render.
+[MIT](LICENSE). Not affiliated with osu! or ppy Pty Ltd.

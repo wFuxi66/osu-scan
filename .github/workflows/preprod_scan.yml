@@ -80,7 +80,7 @@ jobs:
           path: state.json.gz
           key: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Once a day. The README says how to go back to one.
+      # Once a day. docs/maintenance.md says how to go back to one.
       - name: Keep a backup
         if: always() && steps.update.outputs.copied == 'yes'
         uses: actions/upload-artifact@v4

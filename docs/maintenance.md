@@ -1,0 +1,42 @@
+# Maintenance
+
+## Updates
+
+`preprod_scan.yml` ("Update") runs one update. When it ends, it starts `next_update.yml`, which waits
+in the `hourly` environment and then starts the next one. GitHub's own schedule skips most of its
+runs, so it is only there to restart the chain.
+
+- **Change the pause:** Settings > Environments > hourly > Wait timer.
+- **Stop the updates:** disable the "Update" workflow.
+- **Start them again:** enable it and run it once on `main`.
+
+| Read | How often |
+|---|---|
+| New, changed and removed maps | every update |
+| Plays and favourites | busiest maps daily, the rest weekly |
+| Subscribers | top 1,000 every 2 days, the rest monthly |
+| Names | weekly |
+| Full nomination lists, maps taken down | monthly |
+
+A skipped or interrupted update is made up for by the next one. Each update compares the profiles it
+reads with our own counts, and fails if more than one in ten disagree. Totals that change too much are
+not published; after reading why in the log, run the workflow with `accept`.
+
+## Databases
+
+`main` writes to `preprod/`, which the live site reads (the name is historical). Other branches write
+to `dev/`. Set `NEXT_FIREBASE_NS=dev` to look at `dev/` locally.
+
+## Restoring a backup
+
+One state a day is kept for 30 days, as an artifact of the workflow run that made it.
+
+1. Disable the "Update" workflow and wait until no update is running.
+2. Download the artifact and unzip `state.json.gz`.
+3. With the Firebase keys in `.env`, run in PowerShell:
+
+   ```powershell
+   $env:FIREBASE_NS = 'preprod'; python -m osuscan.run restore state.json.gz
+   ```
+
+4. Enable the workflow and run it once on `main`.
