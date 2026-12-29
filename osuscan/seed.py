@@ -1,4 +1,5 @@
-"""The first state, from what the scans before this version published. Delete once the switch is done.
+"""The first state, from what the scans before this version published. Delete once the switch is done,
+with `seed` in update.py and state.py, `SEED_NS` in run.py and the workflow, and `get_old` in store.py.
 
 It spares osu! about 14,000 requests: who made each difficulty, who nominated each mapset, and the
 profiles. Names are asked again, they were never checked. Nothing here is trusted blindly: every mapset is read again before the first publish, and

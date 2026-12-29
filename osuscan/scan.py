@@ -3,7 +3,7 @@
 The answer comes from our own data. osu! is asked for the profile, which says who this is and
 how many mapsets they have, and for more only when that count moved since the last update.
 """
-from .osu import IDS_PER_CALL, NotFound, Unreadable
+from .osu import IDS_PER_CALL, Busy, NotFound, Unreadable
 from .rules import COUNTED, NOMINATED, record
 
 # {scan: (which of their mapsets, the profile lists that show those, whom to count)}
@@ -17,9 +17,9 @@ MOST_SINGLE_READS = 10      # new mapsets whose own page is read for one visitor
 
 
 def find_person(osu, published, who):
-    """(id, name, profile) of a typed name, or of an id given as a number.
+    """(id, name, profile, whether osu! was silent) of a typed name, or of an id given as a number.
 
-    The profile is None when osu! is silent and we know the person anyway.
+    Without a profile we still know the person, from the last update.
     """
     typed = str(who)
     if not typed.strip('.'):        # osu! would read it as a path, not as a name
@@ -31,23 +31,24 @@ def find_person(osu, published, who):
             if isinstance(who, int) or not typed.isdigit():
                 raise
             profile = osu.profile(typed, 'id')
-        return profile['id'], profile['username'], profile
-    except Unreadable:
+        return profile['id'], profile['username'], profile, False
+    except Unreadable as e:
         uid = who if isinstance(who, int) else published.id_of(typed)
         if uid is None:
             raise
-        return uid, published.person(uid)[1].get(uid, typed), None
+        return uid, published.person(uid)[1].get(uid, typed), None, not isinstance(e, Busy)
 
 
 def scan(osu, published, mode, who):
     """Raises NotFound for an unknown person, Unreadable or StoreError when nothing can be said."""
     kind, lists, whom = SCANS[mode]
-    uid, name, profile = find_person(osu, published, who)
+    uid, name, profile, silent = find_person(osu, published, who)
     known, names = published.person(uid)
     sets = {s[0]: s for s in known[kind]}       # [id, loved, date, ...] as boards.people_files writes them
     if mode == 'nominators':
         sets = {sid: s for sid, s in sets.items() if not s[1]}
-    unread, truncated = 0, profile is None
+    # With many visitors the last update alone answers: complete, and an hour old at most.
+    unread, truncated = 0, silent
     for listing in lists if profile else ():
         ours = {sid for sid, s in sets.items() if kind != 'hosted' or s[1] == (listing == 'loved')}
         new, gone, complete = changes(osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'])

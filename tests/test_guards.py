@@ -94,6 +94,25 @@ class UpdateTests(unittest.TestCase):
         work = self.site.update(fail=lambda q: 'partial' if q.kind == 'search' else None)
         self.assertLess(work.osu.requests['mapsets'], 15)
 
+    def test_the_busiest_pages_are_read_every_day(self):
+        pages = [[str(n), ['', n], 0, 10_000_000 / (n + 1)] for n in range(1240)]     # a few huge ones
+        work = Update({**state.new(), 'pages': pages}, mock.Mock(answers=0))
+        start = work.now
+        for page in pages:
+            page[2] = start
+        oldest = 0
+        for hour in range(1, 24 * 12):
+            work.now = start + hour * 3600
+            work.state['updated'] = work.now - 3600
+            oldest = max(oldest, *(work.now - p[2] for p in pages[:100])) if hour > 48 else 0
+
+            def read(page, *_):
+                page[2] = work.now
+            with mock.patch.object(work, 'read_page', read):
+                work.read_pages()
+        self.assertLess(oldest / 86400, 1.3)
+        self.assertLess(max(work.now - p[2] for p in pages) / 86400, 7)
+
     def test_what_failed_runs_did_not_read_is_read_by_the_next_good_one(self):
         for _ in range(10):
             self.site.update(23, fail=lambda q: 500 if q.kind == 'search' else None)
@@ -107,7 +126,8 @@ class UpdateTests(unittest.TestCase):
         for bset in ranked:
             self.world.change_owners(bset.maps[0].id, [bset.host] if self.world.users[bset.host].visible and
                                      bset.maps[0].owners != [bset.host] else [users[0], users[1]])
-        self.site.update(1)
+        self.world.sleep(3600)
+        self.site.update()
         self.assertEqual(self.wrong(), [])
 
     def test_a_difference_that_could_not_be_looked_into_is_looked_into_next_time(self):

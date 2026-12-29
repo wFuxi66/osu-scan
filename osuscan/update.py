@@ -23,7 +23,7 @@ HIDDEN_EVERY = 29.5         # maps taken down: still ranked, but no search shows
 
 TOP_PROFILES = 1000
 MIXED_PER_RUN = 2           # until all sets of several modes were read once, which takes weeks
-BUSY_PAGES_PER_DAY = 120    # extra reads of the pages whose plays move most
+BUSY_PAGES_PER_DAY = 120    # the pages whose plays move most, read every day
 MISSING_TOLERATED = 25      # maps osu! counts and we lack before a first read is not trusted
 MISSING_PER_PAGE = 10       # more than this gone from one page is a broken search, not removals
 FAILURES_TOLERATED = 5      # in a row, before the run stops asking
@@ -69,7 +69,8 @@ class Update:
         try:
             for step in steps:
                 self.attempt(step)
-            self.state['done']['everything'] = self.now
+            if self.osu.answers:
+                self.state['done']['everything'] = self.now
         except GiveUp as e:
             print(f'Stopped early, the next run goes on from here: {e}', flush=True)
         self.settle()
@@ -105,6 +106,7 @@ class Update:
         if time.monotonic() - self.saved > SAVE_EVERY:
             print(f'{len(self.sets)} maps known, {sum(self.osu.requests.values())} requests so far.', flush=True)
             self.save()
+        answers = self.osu.answers
         try:
             read(*args)
         except (Unreadable, NotFound) as e:     # a read that expects "not found" handles it itself
@@ -113,7 +115,8 @@ class Update:
             if self.failures >= FAILURES_TOLERATED:
                 raise GiveUp('osu! stopped answering, or the time is up') from None
             return False
-        self.failures = 0
+        if self.osu.answers > answers:      # a step that had nothing to read proves nothing
+            self.failures = 0
         return True
 
     def count_vanished(self):
@@ -180,9 +183,9 @@ class Update:
         pages = self.state['pages']
         picked = self.due(pages, lambda p: p[2], PAGES_EVERY)
         chosen = {id(p) for p in picked}
-        others = [p for p in pages if id(p) not in chosen]
+        others = [p for p in pages if id(p) not in chosen and self.now - p[2] > 0.95 * DAY]
         busy = round(BUSY_PAGES_PER_DAY * min(1, (self.now - self.state['updated']) / DAY))
-        picked += sorted(others, key=lambda p: p[3] * (p[2] - self.now))[:busy]
+        picked += sorted(others, key=lambda p: -p[3])[:busy]
         if pages[-1] not in picked:
             picked.append(pages[-1])        # new maps land at the end
         shown = sorted((s['ranked'], sid) for sid, s in self.sets.items()

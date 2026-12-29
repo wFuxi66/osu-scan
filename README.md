@@ -47,7 +47,7 @@ of everything else, so that each part comes round in time: plays within a week (
 daily), the 1,000 most followed profiles every two days, everyone within a month, names weekly.
 A run that was skipped or cut is made up for by the next one. An empty state makes it read
 everything once, which takes hours and publishes nothing before the end.
-Every run compares the profiles it reads with our own counts, and fails when they disagree.
+Every run compares the profiles it reads with our own counts, and fails when over a tenth of them disagree.
 
 **Two databases**: `main` fills `preprod/`, which the live site reads; other branches fill `dev/`.
 To see `dev/` locally, set `NEXT_FIREBASE_NS=dev`. The boards are under `v2/` in each.

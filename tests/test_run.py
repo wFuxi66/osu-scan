@@ -177,6 +177,18 @@ class RunTests(RunCase):
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertIn('published copy', self.log)
 
+    def test_a_map_whose_authors_could_not_be_read_waits(self):
+        self.run_it()
+        before = self.published()
+        host, other = [u.id for u in self.world.users.values() if u.visible][:2]
+        self.world.new_set(host, [('osu', [host, other])], 'ranked')
+        self.world.advance(1)
+        self.assertEqual(self.run_it(fail=lambda q: 500 if q.kind in ('events', 'beatmaps', 'set') else None), 0, self.log)
+        self.assertIn('Not published yet', self.log)
+        self.assertEqual(self.published(), before)
+        self.assertEqual(self.run_it(), 0, self.log)
+        self.assertNotEqual(self.published(), before)
+
     def test_restore_refuses_when_it_could_not_help(self):
         self.run_it()
         kept = self.state_file + '.old'
@@ -213,11 +225,12 @@ class RunTests(RunCase):
 
     def test_an_outage_is_reported_only_when_it_lasts(self):
         self.run_it()
-        codes = []
+        updated, codes = self.world.firebase.get('dev/v2/manifest')['updated'], []
         for _ in range(8):
             self.world.advance(1)
             codes.append(self.run_it(fail=lambda q: 503 if 'osu.ppy.sh' in q.url else None))
         self.assertEqual((codes[0], codes[-1]), (0, 1), codes)
+        self.assertEqual(self.world.firebase.get('dev/v2/manifest')['updated'], updated, 'old data is not new')
         self.world.advance(1)
         self.assertEqual(self.run_it(), 0, self.log)
 

@@ -10,7 +10,7 @@
 'bn': ('Most nominated by', 'mapsets', 'ranked and qualified'),
 }[result.mode] if result else ('', '', '') %}
 
-{% block title %}{% if expired %}Results expired{% else %}{{ headline }} {{ result.name }}{% endif %} — osu!scan{% endblock %}
+{% block title %}{% if expired %}Results expired{% elif unreadable %}Not readable right now{% else %}{{ headline }} {{ result.name }}{% endif %} — osu!scan{% endblock %}
 
 {% block content %}
 {% call(part) scene('Find someone in this scan') %}
@@ -18,6 +18,10 @@
 {% if expired %}
 <h1>These results have expired</h1>
 <p class="sub">Scan results are kept for a short while. Running the scan again takes about as long as the first time.</p>
+<div class="slant"><a href="/"><span>Run a new scan</span></a></div>
+{% elif unreadable %}
+<h1>This result cannot be read right now</h1>
+<p class="sub">The address is right. Reload this page in a minute.</p>
 <div class="slant"><a href="/"><span>Run a new scan</span></a></div>
 {% else %}
 {% set people = result.rows|length %}
@@ -38,5 +42,5 @@
 {% endcall %}
 {% endblock %}
 
-{% block data %}{{ ({'rows': [], 'empty': ''} if expired else {'rows': result.rows, 'unit': unit, 'loved': result.mode in ('gd', 'gd_hosts'),
+{% block data %}{{ ({'rows': [], 'empty': ''} if not result else {'rows': result.rows, 'unit': unit, 'loved': result.mode in ('gd', 'gd_hosts'),
     'empty': 'Nothing to rank yet for ' ~ result.name ~ '.'})|tojson }}{% endblock %}

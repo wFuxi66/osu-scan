@@ -12,7 +12,7 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 from flask_limiter import Limiter
 
 from osuscan.boards import FIRST_YEAR, featured_year
-from osuscan.osu import SITE_PER_MINUTE, NotFound, Osu, Unreadable
+from osuscan.osu import SITE_PER_MINUTE, Busy, NotFound, Osu, Unreadable
 from osuscan.published import Published
 from osuscan.scan import SCANS, scan
 from osuscan.store import StoreError, connect
@@ -23,7 +23,7 @@ app = Flask(__name__)
 FOREVER = 'public, max-age=31536000, immutable'
 
 published = Published(connect(os.environ.get('NEXT_FIREBASE_NS', 'preprod').strip('/')))
-osu = Osu(SITE_PER_MINUTE, patience=20)
+osu = Osu(SITE_PER_MINUTE, patience=20, queue=3)
 
 
 def visitor():
@@ -123,6 +123,8 @@ def old_preview_result(address):
 def published_file(name):
     if name.partition('/')[0] not in ('home', 'top', 'mappers', 'nominators', 'duos', 'art', 'year'):
         return jsonify(error='No such data'), 404
+    if published.version(name) is None:
+        return jsonify(error='No such data'), 404
     version, content = published.gzipped(name)
     response = Response(content, mimetype='application/json', headers={'Vary': 'Accept-Encoding'})
     response.headers['Cache-Control'] = FOREVER if request.args.get('v') == version else 'no-cache'
@@ -157,7 +159,8 @@ def too_many(error):
 # A result is remade from its address, so a restart loses nothing and nothing needs deleting.
 # Kept for a while only to spare osu! the same question.
 KEEP_RESULTS = 1800
-RESULTS = {}        # {(scan, person's id): (when, result)}
+KEEP_PARTIAL = 60   # long enough to open the page of it
+RESULTS = {}        # {(scan, person's id): (until when, result)}
 RESULTS_LOCK = threading.Lock()
 
 
@@ -165,9 +168,10 @@ def run_scan(mode, typed):
     result = scan(osu, published, mode, typed)
     now = time.monotonic()
     with RESULTS_LOCK:
-        for key in [k for k, (made, _) in RESULTS.items() if now - made > KEEP_RESULTS]:
+        for key in [k for k, (until, _) in RESULTS.items() if now > until]:
             del RESULTS[key]
-        RESULTS[mode, result['id']] = now, result
+        partial = result['truncated'] or result['unread']
+        RESULTS[mode, result['id']] = now + (KEEP_PARTIAL if partial else KEEP_RESULTS), result
     return result
 
 
@@ -181,6 +185,8 @@ def start_scan():
         result = run_scan(mode, typed)
     except NotFound:
         return jsonify(error=f'User {typed} not found'), 404
+    except Busy:
+        return jsonify(error='Many people are scanning right now. Try again in a minute.'), 503
     except Unreadable as e:
         print(e, flush=True)
         return jsonify(error='osu! is not answering right now. Try again in a minute.'), 503
@@ -192,15 +198,15 @@ def results_view(address):
     mode, _, uid = address.rpartition('-')
     if mode not in SCANS or not uid.isdigit():      # an address from before results could be remade
         return render_template('results.html', expired=True), 404
-    made, result = RESULTS.get((mode, int(uid)), (0, None))
-    if not result or time.monotonic() - made > KEEP_RESULTS:
+    until, result = RESULTS.get((mode, int(uid)), (0, None))
+    if not result or time.monotonic() > until:
         try:
             result = run_scan(mode, int(uid))
         except NotFound:
             return render_template('results.html', expired=True), 404
         except (Unreadable, StoreError) as e:
             print(e, flush=True)
-            return render_template('results.html', expired=True), 503
+            return render_template('results.html', unreadable=True), 503
     return render_template('results.html', result=result)
 
 

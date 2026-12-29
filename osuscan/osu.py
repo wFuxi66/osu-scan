@@ -32,6 +32,10 @@ class Unreadable(Exception):
     """osu! did not answer, so nothing is known."""
 
 
+class Busy(Unreadable):
+    """We did not ask: too many of our own requests are waiting. Nothing is wrong with osu!."""
+
+
 def seconds_to_wait(retry_after, default=60):
     """Retry-After is a number of seconds or a date."""
     try:
@@ -46,8 +50,8 @@ def seconds_to_wait(retry_after, default=60):
 class Pacer:
     """At most `per_minute` requests in any 60 seconds, and none while osu! asked us to wait."""
 
-    def __init__(self, per_minute):
-        self.per_minute = per_minute
+    def __init__(self, per_minute, queue=None):
+        self.per_minute, self.queue = per_minute, queue     # the longest wait for our own limit
         self.sent = deque()
         self.held_until = 0.0
         self.lock = threading.Lock()
@@ -63,6 +67,9 @@ class Pacer:
                     self.sent.extend([now] * weight)
                     return
                 free_at = max(self.held_until, self.sent[over - 1] + 60 if over > 0 else 0)
+                ours = self.sent[over - 1] + 60 - now if over > 0 and now >= self.held_until else 0
+            if self.queue is not None and ours > self.queue:
+                raise Busy(f'{ours:.0f}s of waiting for our own limit')
             if deadline is not None and free_at > deadline:
                 raise Unreadable(f'osu! wants {free_at - now:.0f}s of silence first')
             # Looks again after waking: another thread may have been told to wait longer.
@@ -74,16 +81,18 @@ class Pacer:
 
 
 class Osu:
-    """`patience` is how many seconds one read may take in all, waiting included."""
+    """`patience` is how many seconds one read may take in all, waiting included; `queue` how many
+    of them it may wait for our own limit before it raises Busy."""
 
-    def __init__(self, per_minute, patience):
-        self.pacer = Pacer(per_minute)
+    def __init__(self, per_minute, patience, queue=None):
+        self.pacer = Pacer(per_minute, queue)
         self.patience = patience
         self.deadline = None        # a time.monotonic() no read may go past
         self.session = requests.Session()
         self.token, self.token_ends = None, 0.0
         self.token_lock = threading.Lock()
         self.requests, self.seconds = Counter(), Counter()
+        self.answers = 0            # reads osu! answered, also with "not found"
 
     def _send(self, kind, weight, deadline, send):
         """One request with its waits and retries. Returns a response that is not an outage."""
@@ -140,13 +149,16 @@ class Osu:
                 break
             self.token_ends = 0.0       # revoked early: one new token, one more try
         if response.status_code == 404:
+            self.answers += 1
             raise NotFound(path)
         if response.status_code != 200:
             raise Unreadable(f'{kind}: answer {response.status_code}')
         try:
-            return response.json()
+            answer = response.json()
         except ValueError:
             raise Unreadable(f'{kind}: not JSON') from None
+        self.answers += 1
+        return answer
 
     # ---- The reads this project makes ----
 

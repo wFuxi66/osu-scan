@@ -11,6 +11,7 @@ from helpers import Site, reveal, small
 from osuscan.osu import NotFound, Osu, Unreadable
 from osuscan.rules import Map
 from osuscan import boards, state
+from osuscan.update import Update
 
 
 class Case(unittest.TestCase):
@@ -35,9 +36,17 @@ class FailedReads(Case):
 
     def test_failed_listings_never_empty_a_split_by_mode(self):
         site = Site(self.world)
-        host = max(self.world.users.values(), key=lambda u: len(self.world.hosted[u.id])).id
-        self.world.new_set(host, status='ranked')
-        site.update(1, fail=lambda q: 500 if q.kind == 'listing' else None)
+        host = max((u for u in self.world.users.values() if u.visible), key=lambda u: len(self.world.hosted[u.id])).id
+        self.world.take_down(self.world.new_set(host, status='ranked'))     # only a list can tell which
+        self.world.sleep(3 * 86400)
+        asked = []
+
+        def fault(request):
+            if request.kind == 'listing':
+                asked.append(request)
+            return 500 if request.kind in ('listing', 'events') else None
+        site.update(fail=fault)
+        self.assertTrue(asked)
         before = self.figures(site)['profiles'][host]['rankedSets']
         self.assertEqual(sum(before[1].values()), before[0])
         self.assertGreater(before[0], 1)
@@ -92,9 +101,20 @@ class ShortReads(Case):
         self.assertTrue(searches)
         self.assertIn('are missing here', site.log)
         self.assertFalse(site.state()['complete'], site.log)
-        site.update(1)
+        self.world.sleep(3600)      # no new plays, which may be a day old
+        site.update()
         self.assertTrue(site.state()['complete'], site.log)
         self.assert_true(site)
+
+    def test_one_percent_missing_is_too_much(self):
+        work = Update({**state.new(), 'sets': {}}, None)
+        for lists, complete in ((62_000, False), (100, True)):
+            work.state['done'] = {}
+            work.sets = {n: {'status': 'ranked'} for n in range(lists * 99 // 100)}
+            work.osu = unittest.mock.Mock(search=lambda cursor, status, kind, n=lists: {'total': n * (status == 'ranked')})
+            with unittest.mock.patch('builtins.print'):
+                work.compare_totals()
+            self.assertEqual('totals' in work.state['done'], complete)
 
     def test_a_list_that_moves_while_it_is_read_counts_each_map_once(self):
         host = self.world.new_set(status='ranked')
@@ -186,13 +206,15 @@ class Forgotten(Case):
         self.assertIn(bset.id, site.state()['sets'], 'taken down still counts')
         self.world.delete(bset.id)
         site.wait(31 * 24, every=24)
+        self.assertTrue(site.state()['people'][bset.host]['gone'], 'no profile could tell')
         self.assertNotIn(bset.id, site.state()['sets'])
 
     def test_a_new_name_shows_within_a_week_everywhere(self):
         site = Site(self.world)
         renamed = next(u for u in self.world.users.values() if u.visible and u.subs == 0 and self.world.hosted[u.id])
         self.world.rename(renamed.id, 'A New Name')
-        site.wait(7 * 24, every=12)
+        with unittest.mock.patch('osuscan.update.TOP_PROFILES', 5):    # else the profiles tell sooner
+            site.wait(7 * 24, every=12)
         files = site.files()
         shard = files[boards.shard('people', renamed.id)]
         self.assertEqual(shard['names'][renamed.id], 'A New Name')
@@ -213,7 +235,8 @@ class Forgotten(Case):
         bset = next(s for s in self.world.sets.values() if s.status == 'ranked' and len(s.maps) == 1)
         other = next(u.id for u in self.world.users.values() if u.visible and u.id != bset.host)
         self.world.change_owners(bset.maps[0].id, [bset.host, other])
-        site.update(1)
+        self.world.sleep(3600)      # no new plays, which may be a day old
+        site.update()
         self.assert_true(site)
 
 

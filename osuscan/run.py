@@ -52,7 +52,8 @@ def share(state, store, manifest, accept=False):
         if problems := nonsense(manifest['totals'], totals, hours):
             print('::error::Not published, these changed too much: ' + '; '.join(problems), flush=True)
             return False
-    about = {'updated': state['updated'], 'line': state['line']}
+    # The site shows when all of it was last up to date, not when we last tried.
+    about = {'updated': state['done'].get('everything', state['updated']), 'line': state['line']}
     if not manifest or state['updated'] - manifest.get('copied', 0) > COPY_EVERY or accept:
         files['state'], about['copied'] = states.dump(state), state['updated']
         output('copied', 'yes')
@@ -92,6 +93,11 @@ def update():
             return 0
         print('::error::Nothing is published yet: start this again.', flush=True)
         return 1
+    # Without everyone who made it, a new map would be credited to one person only.
+    if manifest and state['updated'] - manifest.get('updated', 0) < SILENT_TOO_LONG and any(
+            m.owners is None for s in state['sets'].values() for m in s['maps']):
+        print('Not published yet: some authors could not be read. The next run asks again.', flush=True)
+        return 0
     if not share(state, store, manifest, accept=os.environ.get('ACCEPT') == 'true'):
         return 1
     if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:

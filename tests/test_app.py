@@ -114,8 +114,11 @@ class DataTests(WebCase):
         self.assertEqual(self.ask('/data/home').get_json(), json.loads(json.dumps(self.files['home'])))
 
     def test_what_is_not_for_visitors_is_not_served(self):
-        for name in ('state', 'people/00', 'manifest', '../manifest', 'nonsense'):
+        for name in ('state', 'people/00', 'manifest', '../manifest', 'nonsense', 'year/9999'):
             self.assertEqual(self.ask(f'/data/{name}').status_code, 404, name)
+        before = self.world.counts['firebase get']
+        self.ask('/data/year/9999')
+        self.assertEqual(self.world.counts['firebase get'], before, 'made-up names cost no download')
 
     def test_a_failed_read_is_an_error_and_never_an_empty_answer(self):
         for path in ('/data/mappers', '/data/year/2020', '/api/host_guests/700023'):
@@ -157,7 +160,17 @@ class ScanTests(WebCase):
         self.assertEqual(sum(self.world.counts.values()), before)
 
     def test_a_result_our_database_cannot_give_is_not_a_missing_page(self):
-        self.assertEqual(self.ask(f'/results_view/gd-{self.someone().id}', fail=firebase_down).status_code, 503)
+        page = self.ask(f'/results_view/gd-{self.someone().id}', fail=firebase_down)
+        self.assertEqual(page.status_code, 503)
+        self.assertNotIn('expired', page.get_data(as_text=True))
+
+    def test_many_visitors_get_our_own_data_and_no_false_alarm(self):
+        site.osu = Osu(15, patience=20, queue=3)
+        users = [u for u in self.world.users.values() if u.visible][:24]
+        for user in users:
+            address = self.scan(user.name).get_json()['result']
+            self.assertNotIn('osu! stopped answering', self.ask(f'/results_view/{address}').get_data(as_text=True))
+        self.assertIn('Many people', self.scan('no one we know').get_json()['error'])
 
     def test_results_do_not_pile_up(self):
         for user in [u for u in self.world.users.values() if u.visible][:10]:
