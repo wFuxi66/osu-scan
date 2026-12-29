@@ -7,7 +7,7 @@ name: Update
 # already exists on main.
 on:
   schedule:
-    # Away from the full hour, when GitHub starts everyone's jobs and drops some.
+    # Only a safety net: GitHub skips most of these. next_update.yml is what makes it hourly.
     - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
@@ -88,3 +88,21 @@ jobs:
           name: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}
           path: state.json.gz
           retention-days: 30
+
+  # Whatever happened above, or one bad update would be the last one.
+  next:
+    needs: update
+    if: always() && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in 1 2 3 4 5; do
+            gh workflow run next_update.yml -R "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 60
+          done
+          exit 1

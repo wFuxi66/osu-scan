@@ -28,6 +28,18 @@ class OnePlaceTests(unittest.TestCase):
         self.assertEqual(files_with(r"'(approved|graveyard)'"), {'rules.py'},
                          'use BOARDS, RANKED, NOMINATED or COUNTED from osuscan/rules.py')
 
+    def test_each_update_leads_to_the_next(self):
+        def workflow(name):
+            with open(os.path.join(ROOT, '.github', 'workflows', name), encoding='utf-8') as f:
+                return f.read()
+        update, wait = workflow('preprod_scan.yml'), workflow('next_update.yml')
+        self.assertRegex(update, r"if: always\(\) && github\.ref_name == 'main'")
+        self.assertIn('gh workflow run next_update.yml', update)
+        self.assertIn('gh workflow run preprod_scan.yml', wait)
+        self.assertIn('name: hourly', wait)
+        for text in (update, wait):
+            self.assertIn('workflow_dispatch', text)
+
 
 if __name__ == '__main__':
     unittest.main()

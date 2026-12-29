@@ -1,0 +1,31 @@
+name: Next update
+
+# GitHub starts scheduled workflows hours late or not at all. So each update starts this one, which
+# waits in the environment `hourly` (its wait timer is the pause; no machine runs meanwhile) and
+# starts the next update. The schedule in preprod_scan.yml only restarts the chain if it breaks.
+on: workflow_dispatch
+
+permissions:
+  actions: write
+
+# An update that ran for another reason starts the wait again, so there is never a second chain.
+concurrency:
+  group: next-update
+  cancel-in-progress: true
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: hourly
+      deployment: false
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in 1 2 3 4 5; do
+            gh workflow run preprod_scan.yml -R "$GITHUB_REPOSITORY" --ref main && exit 0
+            sleep 60
+          done
+          exit 1
