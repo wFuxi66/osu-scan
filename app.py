@@ -62,6 +62,14 @@ def data(name):
     return url_for('published_file', address=file_name(name, version) if version else name)
 
 
+def content(name):
+    """What a published file says, or None: a page shows without it."""
+    try:
+        return published.content(name)
+    except StoreError:
+        return None
+
+
 @app.context_processor
 def in_templates():
     try:
@@ -72,7 +80,8 @@ def in_templates():
 
 
 # Only our own scripts, and pictures from osu!: a name that got through as code would do nothing.
-POLICY = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.ppy.sh; "
+POLICY = ("default-src 'self'; script-src 'self' 'inline-speculation-rules'; "
+          "style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.ppy.sh; "
           f"connect-src 'self' {'/'.join(MIRROR.split('/')[:3])}; "
           "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
@@ -90,7 +99,7 @@ def headers(response):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    return render_template('index.html', home=content('home'))
 
 
 @app.route('/leaderboard')
@@ -99,17 +108,18 @@ def leaderboard():
     asked = request.args
     # Links shared before the redesign left the board out when it was the nominators.
     board = asked.get('board') or ('bns' if 'mode' in asked or 'loved' in asked else 'mappers')
-    try:
-        top = {board: published.content('top')[board]}
-    except (StoreError, KeyError):
-        top = {}
-    return render_template('leaderboard.html', top=top)
+    top = content('top') or {}
+    return render_template('leaderboard.html', top={board: top[board]} if board in top else {})
 
 
 @app.route('/years')
 def years():
-    return render_template('years.html', first_year=FIRST_YEAR, featured=featured_year(),
-                           last_year=datetime.now(timezone.utc).year)
+    asked, featured, home = request.args, featured_year(), content('home')
+    # The main page's file names the first of each board of this year, so their picture need not wait for the year's.
+    known = home and home['year'] == featured and asked.get('year', str(featured)) == str(featured) and 'mode' not in asked
+    return render_template('years.html', first_year=FIRST_YEAR, featured=featured,
+                           last_year=datetime.now(timezone.utc).year,
+                           best=home['boards'].get(asked.get('board', 'ranked')) if known else None)
 
 
 # The addresses of the redesign's preview, which people shared.

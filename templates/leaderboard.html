@@ -4,7 +4,9 @@
 {% set scripts = ['people.js', 'stage.js', 'boards.js'] %}
 {% set files = {'mappers': data('mappers'), 'nominators': data('nominators'), 'duos': data('duos'), 'art': data('art')} %}
 {# The first rows are in the page. With a filter in the address they are of no use, and the board itself is urgent. #}
-{% set preload = [] if top and not request.args|reject('equalto', 'board')|list
+{% set whole = top and not request.args|reject('equalto', 'board')|list %}
+{% set star = (top.values()|first).rows|first if whole else none %}
+{% set preload = [] if whole
     else [mirror ~ files.nominators, mirror ~ files.duos] if 'duos' in top else [mirror ~ files.nominators] if 'bns' in top else [mirror ~ files.mappers] %}
 {% block title %}Leaderboards — osu!scan{% endblock %}
 

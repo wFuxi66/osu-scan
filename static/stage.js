@@ -196,6 +196,7 @@ const Stage = {
     },
     // Once this picture is in, fetch the ones most likely to be picked next.
     warmNext() {
+        if (phone()) return;        // nobody uses arrow keys there, and it is their mobile data
         const r = this.picked, img = document.querySelector('#poster .sharp');
         const go = () => { if (this.picked === r) [1, 2, -1].forEach(d => warm(this.rows[this.rows.indexOf(r) + d])); };
         if (!img || img.complete) go(); else img.addEventListener('load', go);

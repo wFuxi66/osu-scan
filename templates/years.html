@@ -6,6 +6,7 @@
 {% for year in range(first_year, last_year + 1) %}{% set _ = ns.files.update({year|string: data('year/' ~ year)}) %}{% endfor %}
 {% set files = ns.files %}
 {% set preload = [mirror ~ (files.get(request.args.get('year')) or files[featured|string])] %}
+{% set star = best|first if best else none %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
 {% block about %}Who ranked the most mapsets, made the most guest difficulties and nominated the most, for every year since 2007.{% endblock %}

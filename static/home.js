@@ -77,7 +77,7 @@ const ALL_TIME = { mappers: ['Most played', 'plays'], sets: ['Most ranked sets',
 const lastArt = { get() { try { return localStorage.getItem('home-art'); } catch { return null; } },
     set(id) { try { localStorage.setItem('home-art', id); } catch { } } };
 
-getJSON(PAGE.home).then(d => {
+function winners(d) {
     const boards = YEAR.filter(([k]) => d.boards[k].length);
     $('year').firstElementChild.textContent = isOver(d.year) ? `The best of ${d.year}` : `${d.year} so far`;
     fill('year', boards.map(([k, title, unit]) => slice(`/years?year=${d.year}&board=${k}`, title, d.boards[k][0],
@@ -94,4 +94,5 @@ getJSON(PAGE.home).then(d => {
     lastArt.set(star.art[0]);
     paintScene(star);
     $('credit').innerHTML = `Art from <b>${esc(star.art[1])}</b>, ${role} <b>${rowName(star)}</b>`;
-}).catch(() => { });
+}
+if (PAGE.home) winners(PAGE.home);

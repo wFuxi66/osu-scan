@@ -10,6 +10,7 @@
 'bn': ('Most nominated by', 'mapsets', 'ranked and qualified'),
 }[result.mode] if result else ('', '', '') %}
 
+{% set star = result.rows|first if result else none %}
 {% block title %}{% if expired %}Results expired{% elif unreadable %}Not readable right now{% else %}{{ headline }} {{ result.name }}{% endif %} — osu!scan{% endblock %}
 
 {% block content %}

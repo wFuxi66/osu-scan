@@ -157,4 +157,4 @@ def count(sets, whom, names, published):
             row['last'] = max(row['last'], date)
     for uid, row in rows.items():
         row['art'] = published.art(uid)
-    return sorted(rows.values(), key=lambda r: (-r['v'], r['name']))
+    return sorted(rows.values(), key=lambda r: (-r['v'], r['name'].lower()))

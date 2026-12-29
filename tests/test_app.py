@@ -106,6 +106,18 @@ class PageTests(WebCase):
                 self.assertIn('immutable', answer.headers['Cache-Control'], link)
                 answer.close()
 
+    def test_the_first_picture_is_asked_for_before_the_scripts_run(self):
+        """And only the one the page then shows: any other would be a download for nothing."""
+        year = self.files['home']['year']
+        first = {'/leaderboard': self.files['top']['mappers']['rows'][0]['art'],
+                 '/leaderboard?board=duos': self.files['top']['duos']['rows'][0]['art'],
+                 '/years': self.files[f'year/{year}']['ranked'][0][3],
+                 f'/years?year={year}&board=noms': self.files[f'year/{year}']['noms'][0][3],
+                 '/leaderboard?mode=osu': None, '/years?mode=osu': None, '/years?year=2007': None}
+        for page, art in first.items():
+            html = self.ask(page).get_data(as_text=True)
+            self.assertEqual(re.findall(r'rel="preload" as="image".*/beatmaps/(\d+)/', html), [str(art[0])] if art else [], page)
+
     def test_asks_no_other_company_for_the_font(self):
         for page in ('/', '/leaderboard', '/years'):
             self.assertNotIn('fonts.g', self.ask(page).get_data(as_text=True))

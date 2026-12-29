@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#15132e">
     <title>{% block title %}osu!scan{% endblock %}</title>
-    <meta name="description" content="{% block about %}Mapping statistics for osu!: who maps with whom, who nominates whom, and rankings of every mapper and nominator.{% endblock %}"">
+    <meta name="description" content="{% block about %}Mapping statistics for osu!: who maps with whom, who nominates whom, and rankings of every mapper and nominator.{% endblock %}">
     {# What X, Discord and others show for a link. #}
     <meta property="og:title" content="{{ self.title() }}">
     <meta property="og:description" content="{{ self.about() }}">
@@ -29,6 +29,15 @@
     {% for url in preload %}
     <link rel="preload" as="fetch" crossorigin href="{{ url }}">
     {% endfor %}
+    {# The picture of the first row, which the scripts would only ask for once they and the data are here. #}
+    {% if star and star.art %}
+    <link rel="preload" as="image" fetchpriority="high" href="https://assets.ppy.sh/beatmaps/{{ star.art[0] }}/covers/fullsize.jpg">
+    {% endif %}
+    {# Fetch a page when its link is pointed at, and build it when the button goes down. #}
+    <script type="speculationrules">
+    {"prefetch": [{"where": {"href_matches": ["/", "/leaderboard*", "/years*"]}, "eagerness": "moderate"}],
+     "prerender": [{"where": {"href_matches": ["/", "/leaderboard*", "/years*"]}, "eagerness": "conservative"}]}
+    </script>
 </head>
 
 <body>
