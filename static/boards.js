@@ -84,7 +84,6 @@ function need(...names) {
     for (const name of names) {
         if (got[name] || asked.has(name)) continue;
         asked.add(name);
-        failed.delete(name);
         getFile(PAGE.files[name]).then(content => {
             got[name] = content;
             if (content.id) places[name] = new Map(content.id.map((id, i) => [id, i]));
@@ -108,6 +107,7 @@ function landed(name) {
 const settled = name => got[name] || failed.has(name);
 
 function load() {
+    failed.clear();     // whatever was missing is asked for again
     need(...BOARDS[board].files);
     need('mappers', 'nominators');
     render();
