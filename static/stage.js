@@ -85,7 +85,7 @@ const Stage = {
     show(rows, opt) {
         const same = (a, b) => a.id === b.id && a.id2 === b.id2 && a.id3 === b.id3 && a.mode === b.mode;
         const alike = (a, b) => b && same(a, b) && a.v === b.v && a.rank === b.rank && a.art?.[0] === b.art?.[0];
-        const wanted = opt.stay ? this.picked : this.followed;
+        const wanted = opt.stay && this.rows.length ? this.picked : this.followed;       // a message shows nobody to stay on
         const before = this.rows, known = wanted && rows.find(r => same(r, wanted));
         this.rows = rows; this.opt = opt;
         this.picked = known || rows[0] || null;

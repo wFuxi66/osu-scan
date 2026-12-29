@@ -68,3 +68,15 @@ test('our own server answers when the copy of the files does not', async () => {
     assert.ok(page.asked.some(address => address.startsWith('https://copy.test/data/')));
     assert.ok(page.rows().length);
 });
+
+test('a board opens on its first place, also when its file came in late', async () => {
+    const page = await open('?board=subs', { slow: /mappers/ }), at = () => page.run('Stage.rows.indexOf(Stage.picked)');
+    await page.click('tabs', 'mappers');
+    await page.arrive();
+    assert.strictEqual(at(), 0);
+    // Whoever is chosen stays on screen when the rest comes in.
+    const chosen = await open('?board=subs', { slow: /mappers/ });
+    const id = chosen.run('Stage.pick(3); Stage.picked.id');
+    await chosen.arrive();
+    assert.strictEqual(chosen.run('Stage.picked.id'), id);
+});
