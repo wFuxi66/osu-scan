@@ -99,6 +99,14 @@ def changes(osu, uid, listing, ours, listed, extra=0):
     return new, set(), len(ours) + len(new) >= count
 
 
+def learn(names, users):
+    """What osu! calls them now. A deleted account keeps the name it was known by, as in Update.learn_name."""
+    for user in users:
+        uid, name = user.get('id'), user.get('username')
+        if uid and name and (uid not in names or name not in ('[deleted user]', f'DeletedUser_{uid}')):
+            names[uid] = name
+
+
 def read_new(osu, answers, whom, names):
     """({id: mapset as we store them}, how many could not be read) for sets newer than our data."""
     found, failed = {}, 0
@@ -114,14 +122,14 @@ def read_new(osu, answers, whom, names):
             for b in s.get('beatmaps') or []:
                 if owners.get(b['id']) is not None:
                     b['owners'] = owners[b['id']]
-                    names.update((o['id'], o['username']) for o in b['owners'] if o.get('username'))
+                    learn(names, b['owners'])
     for n, (sid, answer) in enumerate(answers.items()):
         try:
             if whom == 'nominators':
                 if n >= MOST_SINGLE_READS:
                     raise Unreadable('too many new mapsets')
                 answer = osu.mapset(sid)
-                names.update((u['id'], u['username']) for u in answer.get('related_users') or [] if u.get('id'))
+                learn(names, answer.get('related_users') or [])
             bset = record(answer)
             if whom == 'guests' and any(m.owners is None for m in bset['maps']):
                 raise Unreadable('authors')

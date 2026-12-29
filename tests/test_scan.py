@@ -86,6 +86,18 @@ class ScanTests(Case):
                 self.assertLessEqual(self.asked, 5)
                 self.assertLess(self.took, 2)
 
+    def test_a_deleted_account_keeps_its_name_and_a_renamed_one_shows_the_new(self):
+        host = max(self.visible(), key=lambda u: len(self.world.hosted[u.id]))
+        for mode in ('gd', 'nominators'):
+            with self.world.installed():
+                known = self.published.person(host.id)[1]
+            deleted, renamed = [r['id'] for r in self.scan(mode, host.name)['rows'] if self.world.users[r['id']].visible][:2]
+            self.world.delete_user(deleted)
+            self.world.rename(renamed, f'new {mode}')
+            self.world.new_set(host.id, [('osu', [deleted]), ('osu', [renamed])], 'ranked', [deleted, renamed])
+            names = {r['id']: r['name'] for r in self.scan(mode, host.name)['rows']}
+            self.assertEqual((names[deleted], names[renamed]), (known[deleted], f'new {mode}'), mode)
+
     def test_a_map_that_slips_between_two_pages_stays_in_the_result(self):
         listed = [{'id': n, 'status': 'ranked'} for n in range(1, 120)]
         pages = {0: listed[:100], 100: listed[101:]}
