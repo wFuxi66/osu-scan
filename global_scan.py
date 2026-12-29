@@ -51,7 +51,7 @@ def save_to_firebase(data, path='leaderboard'):
             json.dump(data, f)
         return False
 
-def load_from_firebase(path='leaderboard', strict=False):
+def load_from_firebase(path='leaderboard', strict=False, timeout=15):
     """Loads data from Firebase Realtime Database.
 
     None is both an absent path and a failed read; `strict` raises on the second.
@@ -74,7 +74,7 @@ def load_from_firebase(path='leaderboard', strict=False):
     auth_suffix = f'?auth={FIREBASE_SECRET}' if FIREBASE_SECRET else ''
     url = f'{FIREBASE_URL}/{remote_path(path)}.json{auth_suffix}'
     try:
-        r = requests.get(url, timeout=15)
+        r = requests.get(url, timeout=timeout)
         r.raise_for_status()
         data = r.json()
         return data

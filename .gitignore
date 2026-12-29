@@ -32,6 +32,8 @@ leaderboard_cache.json
 mappers_cache.json
 mapper_years_cache.json
 bn_years_cache.json
+mapper_art_cache.json
+*.json.gz
 
 # Debug
 debug_api.py

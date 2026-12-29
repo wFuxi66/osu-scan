@@ -111,6 +111,23 @@ jobs:
           echo "mappers=$mappers" >> "$GITHUB_OUTPUT"
           echo "bn=$bn" >> "$GITHUB_OUTPUT"
 
+      # A scan writes over the previous one, so what is live now is kept first. To put one back:
+      # download it from the run's page and run `python backup.py restore <file>`.
+      - name: Back up the published data
+        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
+        continue-on-error: true
+        run: python backup.py save backup.json.gz
+
+      - name: Keep the backup
+        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-before-${{ github.run_id }}
+          path: backup.json.gz
+          retention-days: 30
+          if-no-files-found: ignore
+
       # The mapper scan checkpoints as it goes; carrying that file between runs means a
       # killed runner or a rate-limit wall resumes instead of starting ~60k mapsets over.
       - name: Restore mapper scan checkpoint
