@@ -63,9 +63,9 @@ class Tally:
     def title(self, sid):
         return [sid, self.sets[sid]['title'], self.sets[sid]['artist']]
 
-    def art_of(self, *best):
-        """The cover shown behind someone: [set id, title, artist] of their most played set."""
-        return next((self.title(b[-1]) for b in best if b), None)
+    def art_of(self, best):
+        """The cover shown behind someone: [set id, title, artist] of a tuple that ends in a set id."""
+        return self.title(best[-1]) if best else None
 
     def year(self, bset):
         return self.years.setdefault(int(bset['ranked'][:4]), {
