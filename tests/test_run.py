@@ -126,6 +126,28 @@ class RunTests(RunCase):
         self.assertIn('published copy', self.log)
         self.assertLess(sum(self.world.counts.values()) - before, 60)
 
+    def test_the_state_is_copied_once_a_day_and_an_older_one_never_wins_over_the_copy(self):
+        outputs = self.state_file + '.outputs'
+
+        def copied(hours):
+            self.world.advance(hours)
+            open(outputs, 'w').close()
+            self.assertEqual(self.run_it(GITHUB_OUTPUT=outputs), 0, self.log)
+            with open(outputs) as f:
+                return 'copied=yes' in f.read(), dict(self.world.firebase.get('dev/v2/manifest')['files'])['state']
+        kept, first = copied(0)
+        self.assertTrue(kept, 'the workflow keeps a backup then')
+        self.assertEqual(copied(1), (False, first))
+        with open(self.state_file, 'rb') as f:
+            older = f.read()
+        kept, second = copied(21)
+        self.assertTrue(kept)
+        self.assertNotEqual(second, first)
+        with open(self.state_file, 'wb') as f:
+            f.write(older)
+        copied(1)
+        self.assertIn('published copy', self.log)
+
     def test_a_copy_that_cannot_be_read_stops_the_run_instead_of_starting_over(self):
         self.run_it()
         os.remove(self.state_file)
