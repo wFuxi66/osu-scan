@@ -79,7 +79,7 @@ def update():
     state = load_state(store, manifest)
     if (quiet := state['quiet_until'] - time.time()) > 0:
         print(f'osu! asked for silence for another {quiet / 60:.0f} minutes.', flush=True)
-        return 0
+        return stands_still(state, time.time())
     osu, started = Osu(UPDATE_PER_MINUTE, PATIENCE), time.monotonic()
     osu.deadline = started + 60 * (UPDATE_MINUTES if state['complete'] else FIRST_READ_MINUTES)
     work = Update(state, osu, save=lambda: states.save(state))
@@ -109,10 +109,15 @@ def update():
             return 1
     if not share(state, store, manifest, accept):
         return 1
-    if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
+    return 1 if stands_still(state, state['updated']) or wrong else 0
+
+
+def stands_still(state, now):
+    """1 when the last whole update is too long ago, whatever the reason, else 0."""
+    if (silent := now - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
         print(f'::error::No update got to its end for {silent / 3600:.0f} hours.', flush=True)
         return 1
-    return 1 if wrong else 0
+    return 0
 
 
 def restore(path):

@@ -302,6 +302,18 @@ class RunTests(RunCase):
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertIn('requests in', self.log)
 
+    def test_a_silence_of_days_is_obeyed_and_reported(self):
+        self.run_it()
+        self.world.advance(1)
+        self.assertEqual(self.run_it(fail=lambda q: (429, 3 * 86400) if 'osu.ppy.sh' in q.url else None), 0, self.log)
+        before, codes = {k: n for k, n in self.world.counts.items() if 'firebase' not in k}, []
+        for _ in range(4):
+            self.world.sleep(3 * 3600)
+            codes.append(self.run_it())
+        self.assertEqual(codes, [0, 1, 1, 1], self.log)
+        self.assertIn('::error::', self.log)
+        self.assertEqual({k: n for k, n in self.world.counts.items() if 'firebase' not in k}, before, 'nothing was asked')
+
 
 class NamesTests(unittest.TestCase):
     def test_names_lost_to_a_deletion_come_back_from_the_old_boards(self):
