@@ -185,6 +185,11 @@ class Osu:
             raise Unreadable(f'{kind}: the search is broken')
         return answer
 
+    def total(self, status):
+        """How many mapsets osu! has, or None. With a sort order, or no status, it never says more than 10,000."""
+        n = self.get('beatmapsets/search', 'totals', {'s': status, 'nsfw': 'true'}, holds='beatmapsets').get('total')
+        return None if n == 10_000 else n
+
     def mapset(self, sid):
         return self.get(f'beatmapsets/{sid}', 'mapsets')
 

@@ -264,7 +264,12 @@ class Update:
         """Whether the search has more maps than we do. A first read is not over until it agrees."""
         if not self.daily('totals'):
             return
-        theirs = sum(self.osu.search(None, status, 'totals')['total'] for status in ('ranked', 'loved'))
+        counts = [self.osu.total(status) for status in ('ranked', 'loved')]
+        if None in counts:
+            print('::warning::osu! did not say how many maps it has, so nothing checks that we have them all.', flush=True)
+            self.state['done']['totals'] = self.now
+            return
+        theirs = sum(counts)
         ours = sum(s['status'] in BOARDS and 'hidden' not in s for s in self.sets.values())
         print(f'osu! lists {theirs} ranked and loved maps, we have {ours}.', flush=True)
         if theirs - ours > MISSING_TOLERATED:

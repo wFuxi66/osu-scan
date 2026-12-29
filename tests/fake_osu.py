@@ -40,6 +40,7 @@ LISTINGS = {'ranked': NOMINATED, 'loved': ('loved',), 'pending': ('pending', 'wi
 EVENTS = {'nominate', 'qualify', 'rank', 'love', 'nomination_reset', 'nomination_reset_received', 'disqualify',
           'remove_from_loved', 'kudosu_gain', 'kudosu_lost', 'genre_edit', 'language_edit', 'nsfw_toggle', 'offset_edit',
           'tags_edit', 'issue_resolve', 'issue_reopen', 'beatmap_owner_change', 'discussion_lock', 'discussion_unlock'}
+TOTAL_CAP = 10_000
 SORTS = {'ranked': 'approved_date', 'plays': 'play_count', 'favourites': 'favourite_count', 'updated': 'last_update'}
 WORDS = ('Blue Night Glass Star Rain Echo Last Red Silent Paper Moon Sea Hollow Winter Neon Dream Iron Lost '
          'Summer Ghost Velvet Zero Sky Crystal').split()
@@ -273,8 +274,8 @@ class World:
         sign = 1 if order == 'asc' else -1
         fields = ['queued_at'] * (status == 'qualified' and field == 'ranked') + [SORTS[field], 'id']
         rows = self._rows(status, params.get('nsfw') in ('1', 'on', 'true'), field, sign)
-        # Measured in the scan logs: the unfiltered total stops at 10,000 while the one of a single status does not.
-        total, at = len(rows) if status else min(len(rows), 10000), 50 * (max(1, int(params.get('page') or 1)) - 1)
+        # Measured in the scan logs: only the total of a single status, without a sort order, goes past 10,000.
+        total, at = len(rows) if status and 'sort' not in params else min(len(rows), TOTAL_CAP), 50 * (max(1, int(params.get('page') or 1)) - 1)
         with contextlib.suppress(ValueError):
             text = params.get('cursor_string', '')
             cursor = json.loads(base64.urlsafe_b64decode(text + '=' * (-len(text) % 4)))

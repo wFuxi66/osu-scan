@@ -6,6 +6,7 @@ import unittest
 import unittest.mock
 from collections import Counter
 
+import fake_osu
 import truth
 from helpers import Site, reveal, small
 from osuscan.osu import NotFound, Osu, Unreadable
@@ -111,10 +112,17 @@ class ShortReads(Case):
         for lists, complete in ((62_000, False), (100, True)):
             work.state['done'] = {}
             work.sets = {n: {'status': 'ranked'} for n in range(lists * 99 // 100)}
-            work.osu = unittest.mock.Mock(search=lambda cursor, status, kind, n=lists: {'total': n * (status == 'ranked')})
+            work.osu = unittest.mock.Mock(total=lambda status, n=lists: n * (status == 'ranked'))
             with unittest.mock.patch('builtins.print'):
                 work.compare_totals()
             self.assertEqual('totals' in work.state['done'], complete)
+
+    def test_the_total_is_not_the_capped_one(self):
+        # 2026-12-29: osu! said 13,478 while it had 62,392, and nothing would have noticed 48,000 missing maps.
+        with unittest.mock.patch.object(fake_osu, 'TOTAL_CAP', 50), self.world.installed():
+            ranked = sum(s.status in ('ranked', 'approved') and not s.taken for s in self.world.sets.values())
+            self.assertGreater(ranked, 50)
+            self.assertEqual(Osu(60, 10).total('ranked'), ranked)
 
     def test_a_list_that_moves_while_it_is_read_counts_each_map_once(self):
         host = self.world.new_set(status='ranked')
