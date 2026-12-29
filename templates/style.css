@@ -577,7 +577,7 @@ button {
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 42px;
+    min-height: 42px;
     padding: 0 11px;
     border: 0;
     background: none;
@@ -614,7 +614,6 @@ button {
 }
 
 .seg.toggle button {
-    height: auto;
     min-height: 44px;
 }
 
@@ -1479,7 +1478,7 @@ footer .support span {
     .filters .seg:not(.toggle) button {
         flex: 1;
         justify-content: center;
-        height: 46px;
+        min-height: 46px;
     }
 
     .carousel {
