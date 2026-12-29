@@ -72,7 +72,7 @@ class FailedReads(Case):
         with unittest.mock.patch.multiple('osuscan.update', VANISHED_TOLERATED=3):
             site.update(fail=lambda q: 404 if q.kind in ('user', 'set', 'listing', 'users') else None)
         self.assertGreaterEqual(len(site.state()['sets']), before[0] - 3)
-        self.assertLessEqual(sum(p['gone'] for p in site.state()['people'].values()), 3)
+        self.assertLessEqual(sum(p['gone'] > 0 for p in site.state()['people'].values()), 3)
 
     def test_a_refused_key_publishes_nothing(self):
         site = Site(self.world, read=False)

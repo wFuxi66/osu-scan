@@ -137,14 +137,15 @@ class Osu:
                 self.token_ends = time.time() + answer.get('expires_in', 86400) - 300
             return {'Authorization': f'Bearer {self.token}', 'Accept': 'application/json'}
 
-    def get(self, path, kind, params=None, weight=1, base=API):
+    def get(self, path, kind, params=None, weight=1, holds=None):
+        """The JSON of an answer. One without the key it should hold is broken, not empty."""
         deadline = time.monotonic() + self.patience
         if self.deadline is not None:
             deadline = min(deadline, self.deadline)
         for _ in range(2):
             headers = self._authorization(deadline)
             response = self._send(kind, weight, deadline, lambda timeout: self.session.get(
-                f'{base}/{path}', params=params, headers=headers, timeout=timeout))
+                f'{API}/{path}', params=params, headers=headers, timeout=timeout))
             if response.status_code != 401:
                 break
             self.token_ends = 0.0       # revoked early: one new token, one more try
@@ -157,6 +158,8 @@ class Osu:
             answer = response.json()
         except ValueError:
             raise Unreadable(f'{kind}: not JSON') from None
+        if holds and holds not in answer:
+            raise Unreadable(f'{kind}: no {holds} in the answer')
         self.answers += 1
         return answer
 
@@ -165,13 +168,13 @@ class Osu:
     def events(self, types, page):
         """What happened to mapsets, newest first."""
         return self.get('beatmapsets/events', 'events', {
-            'types[]': types, 'limit': 50, 'page': page, 'sort': 'id_desc'})['events']
+            'types[]': types, 'limit': 50, 'page': page, 'sort': 'id_desc'}, holds='events')['events']
 
     def search(self, cursor=None, status=None, kind='map pages'):
         """One page of up to 50 mapsets, oldest first, so that new ones land at the end."""
         params = {'sort': 'ranked_asc', 'nsfw': 'true', 's': status, 'cursor_string': cursor}
-        answer = self.get('beatmapsets/search', kind, {k: v for k, v in params.items() if v})
-        if answer.get('error') or 'beatmapsets' not in answer:
+        answer = self.get('beatmapsets/search', kind, {k: v for k, v in params.items() if v}, holds='beatmapsets')
+        if answer.get('error'):
             raise Unreadable(f'{kind}: the search is broken')
         return answer
 
@@ -180,11 +183,11 @@ class Osu:
 
     def beatmaps(self, ids):
         """Difficulties with all their authors, which listings leave out."""
-        return self.get('beatmaps', 'authors', {'ids[]': ids})['beatmaps']
+        return self.get('beatmaps', 'authors', {'ids[]': ids}, holds='beatmaps')['beatmaps']
 
     def names(self, ids):
         """{id: name}. A missing id proves nothing: only its profile says whether it is gone."""
-        users = self.get('users', 'names', {'ids[]': ids}, weight=NAMES_WEIGHT)['users']
+        users = self.get('users', 'names', {'ids[]': ids}, weight=NAMES_WEIGHT, holds='users')['users']
         return {u['id']: u['username'] for u in users}
 
     def profile(self, who, key='id'):

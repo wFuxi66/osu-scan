@@ -54,7 +54,7 @@ class Update:
         self.queue = dict.fromkeys(state['check'])      # a set that keeps its order
         self.profiles = {}      # {person: the counts on the profile read in this run}
         self.doubts = {}        # {person: the mapsets that may explain a different count}
-        self.looked = False     # whether every difference of this run was looked into
+        self.explained = {}     # {person: the differences whose mapsets were compared in this run}
         self.held = {}          # who has which mapsets, once all of those were read
         self.agreed = self.compared = 0
         # What an earlier version already knew (see seed.py): saves asking osu! again.
@@ -113,7 +113,11 @@ class Update:
             print(f'Not read: {e}', flush=True)
             self.failures += 1
             if self.failures >= FAILURES_TOLERATED:
-                raise GiveUp('osu! stopped answering, or the time is up') from None
+                try:
+                    self.osu.events(EVENTS, 1)      # a few broken pages must not stop every update
+                except (Unreadable, NotFound):
+                    raise GiveUp('osu! stopped answering, or the time is up') from None
+                self.failures = 0
             return False
         if self.osu.answers > answers:      # a step that had nothing to read proves nothing
             self.failures = 0
@@ -198,7 +202,8 @@ class Update:
         index = next(i for i, p in enumerate(pages) if p is page)
         ends = pages[index + 1][1] if index + 1 < len(pages) else None
         answer = self.osu.search(page[0])
-        found = {s['id']: s for s in answer['beatmapsets']}
+        # For a moment the search still lists what just lost its rank.
+        found = {s['id']: s for s in answer['beatmapsets'] if s['status'] in BOARDS}
         reached = None
         if answer.get('cursor_string'):
             reached = max([[s['ranked_date'], s['id']] for s in found.values()], default=page[1])
@@ -365,7 +370,9 @@ class Update:
         ranks = sorted((uid for uid in self.held if not self.people[uid]['gone']),
                        key=lambda uid: -self.people[uid]['subs'])
         # Someone we count differently from osu! is watched as closely as the most followed.
-        closely = {*ranks[:TOP_PROFILES], *(uid for uid in ranks if self.people[uid]['extra'])}
+        closely = {*ranks[:TOP_PROFILES], *(uid for uid in ranks if self.people[uid]['extra']),
+                   # osu! may have been wrong: asked again soon after they went.
+                   *(uid for uid in self.held if self.now - self.people[uid]['gone'] < 3 * DAY)}
         others = [uid for uid in self.held if uid not in closely]
         read_at = lambda uid: self.people[uid]['read']
         due = self.due(list(closely), read_at, TOP_PROFILES_EVERY) + self.due(others, read_at, PROFILES_EVERY)
@@ -380,7 +387,7 @@ class Update:
             if known['read'] and not known['gone']:
                 self.count_vanished()
             # What osu! last said about them only gets older; the name stays.
-            known.update(gone=True, read=self.now, extra={}, subs=0)
+            known.update(gone=known['gone'] or self.now, read=self.now, extra={}, subs=0)
             theirs = [sid for sids in self.held.get(uid, {}).values() for sid in sids]
             if not known['name'] and theirs:
                 self.look_at(theirs[0])     # its page still names them
@@ -405,7 +412,7 @@ class Update:
                 if (self.people[uid]['extra'].get(kind) != more     # else looked at before, for nothing
                         and not self.attempt(self.compare_listing, uid, kind, set(self.held[uid][kind]))):
                     self.doubts.setdefault(uid, set()).add(None)
-        self.looked = True
+            self.explained[uid] = kinds
         if self.queue:
             self.check()
             self.held = holdings(self.sets)
@@ -435,8 +442,8 @@ class Update:
         """Keep what a profile counts beyond what could be found, and say whether all was read."""
         differences = self.differences()
         for uid, extra in differences.items():
-            unexplained = not self.looked and extra != self.people[uid]['extra']
-            if unexplained or any(sid is None or sid in self.queue for sid in self.doubts.get(uid, ())):
+            looked_at = self.explained.get(uid, {}).items() | self.people[uid]['extra'].items()
+            if extra.items() - looked_at or any(sid is None or sid in self.queue for sid in self.doubts.get(uid, ())):
                 self.people[uid]['read'] = 1        # long ago: compared again on the next run
             else:
                 self.people[uid]['extra'] = extra
@@ -453,12 +460,14 @@ class Update:
 
     def unread(self):
         people = [self.people.get(uid, person()) for uid in holdings(self.sets)]
+        # A few pages can be broken for good.
+        few = lambda n: n if n > FAILURES_TOLERATED else 0
         return {
             'pages of maps': sum(not p[2] for p in self.state['pages']),
             'chores': sum(self.daily(chore) for chore in ('totals', 'qualified', 'guild')),
             'difficulties without all authors': sum(m.owners is None for s in self.sets.values() for m in s['maps']),
-            'maps to look at': len(self.queue),
+            'maps to look at': few(len(self.queue)),
             'nominators': sum(not self.people[uid]['listed'] for uid in self.state['nominators']),
-            'profiles': sum(not p['read'] for p in people),
-            'names': sum(not p['named'] and not p['gone'] for p in people),
+            'profiles': few(sum(not p['read'] for p in people)),
+            'names': few(sum(not p['named'] and not p['gone'] for p in people)),
         }

@@ -41,7 +41,7 @@ def person(name=''):
     return {
         'name': name, 'named': 0,       # the name, and when osu! last confirmed it
         'read': 0, 'subs': 0,           # when the profile was read, and its mapping subscribers
-        'gone': False,                  # restricted or deleted: osu! shows no profile
+        'gone': 0,                      # since when osu! shows no profile: restricted or deleted
         # {kind: sets their profile counts and we cannot find}
         'extra': {},
         'modes': [], 'listed': 0,       # as a nominator: usual modes, when their list was read

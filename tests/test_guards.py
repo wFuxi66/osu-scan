@@ -9,6 +9,7 @@ from unittest import mock
 import truth
 from helpers import Site, reveal, small
 from osuscan import state, store
+from osuscan.osu import Osu
 from osuscan.rules import Map, record
 from osuscan.update import GiveUp, Update
 
@@ -112,6 +113,58 @@ class UpdateTests(unittest.TestCase):
                 work.read_pages()
         self.assertLess(oldest / 86400, 1.3)
         self.assertLess(max(work.now - p[2] for p in pages) / 86400, 7)
+
+    def test_a_map_that_ranks_between_two_profile_reads_is_not_a_difference_for_days(self):
+        host = max((u for u in self.world.users.values() if u.visible), key=lambda u: u.subs).id
+        ranked = []
+
+        def rank(request):      # after the events were read, before the profile is
+            if request.kind == 'user' and not ranked:
+                ranked.append(self.world.new_set(host, [('osu', [host])], 'qualified'))
+        self.world.sleep(3 * 86400)
+        self.site.update(fail=rank)
+        self.assertTrue(ranked)
+        self.world.sleep(3600)
+        self.site.update()
+        self.assertFalse(any(self.site.state()['people'][host]['extra'].values()))
+        self.assertEqual(self.wrong(), [])
+
+    def test_a_few_pages_broken_for_good_do_not_stop_the_updates(self):
+        broken = [s.id for s in self.world.sets.values() if s.status == 'ranked'][:6]
+        kept = self.site.state()
+        kept['check'] = broken
+        self.site.saved = state.dump(kept)
+        for _ in range(3):
+            self.world.sleep(3 * 86400)
+            self.site.update(fail=lambda q: 500 if q.kind == 'set' else None)
+        now = self.site.state()['updated']
+        self.assertLess(max(now - p[2] for p in self.site.state()['pages']), 7 * 86400)
+        self.assertLess(max(now - p['read'] for p in self.site.state()['people'].values()), 30 * 86400)
+        self.assertEqual(now, self.site.state()['done']['everything'])
+
+    def test_a_set_the_search_still_lists_after_it_lost_its_rank(self):
+        bset = next(s for s in self.world.sets.values() if s.status == 'ranked')
+        real = Osu.search
+
+        def late(osu, *args):
+            answer = real(osu, *args)
+            for s in answer['beatmapsets']:
+                if s['id'] == bset.id:
+                    s.update(status='pending', ranked_date=None)
+            return answer
+        self.world.sleep(8 * 86400)
+        with mock.patch.object(Osu, 'search', late):
+            work = self.site.update()
+        self.assertGreater(work.osu.requests['map pages'], 2)
+        self.assertNotIn('Stopped early', self.site.log)
+
+    def test_wrong_not_found_answers_heal_within_days(self):
+        self.world.sleep(3 * 86400)
+        self.site.update(fail=lambda q: 404 if q.kind == 'user' else None)
+        self.assertTrue(any(p['gone'] for p in self.site.state()['people'].values()))
+        self.site.wait(3 * 24, every=12)
+        self.assertEqual(truth.differences(truth.figures(truth.boards(self.world)),
+                                           truth.figures_of_files(self.site.files())), [])
 
     def test_what_failed_runs_did_not_read_is_read_by_the_next_good_one(self):
         for _ in range(10):

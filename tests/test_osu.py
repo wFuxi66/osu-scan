@@ -112,6 +112,11 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(NotFound):
             self.profile(lambda q: 404 if q.kind == 'user' else None)
 
+    def test_an_answer_without_its_content_is_unreadable(self):
+        broken = mock.patch.object(self.world, '_events_page', lambda *a: (200, {}))
+        with broken, self.world.installed(), self.assertRaises(Unreadable):
+            self.osu.events(['rank'], 1)
+
     def test_a_revoked_token_is_replaced_once(self):
         self.profile()
         self.assertEqual(self.profile(self.first_only(401)), self.user.name)
