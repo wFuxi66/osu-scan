@@ -5,6 +5,7 @@ how many mapsets they have, and for more only when that count moved since the la
 """
 from .osu import IDS_PER_CALL, Busy, NotFound, Unreadable
 from .rules import COUNTED, NOMINATED, record
+from .store import StoreError
 
 # {scan: (which of their mapsets, the profile lists that show those, whom to count)}
 SCANS = {
@@ -158,6 +159,10 @@ def count(sets, whom, names, published):
             row['v'] += 1
             row['loved'] += s[1]
             row['last'] = max(row['last'], date)
+    try:
+        art = published.content('art')      # once: while it fails, every read would be a request
+    except StoreError:                      # the figures matter more than the pictures
+        art = {}
     for uid, row in rows.items():
-        row['art'] = published.art(uid)
+        row['art'] = art.get(str(uid))
     return sorted(rows.values(), key=lambda r: (-r['v'], r['name'].lower()))

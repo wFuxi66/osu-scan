@@ -124,6 +124,3 @@ class Published:
     def guests_of(self, host):
         """{guest: {mode: [plays, sets, loved plays]}} on one host's sets."""
         return self._shard('guests', host).get(str(host)) or {}
-
-    def art(self, uid):
-        return self.content('art').get(str(uid))

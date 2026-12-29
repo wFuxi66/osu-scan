@@ -196,6 +196,16 @@ class ScanTests(Case):
         self.assertEqual(self.scan('gd', str(other.id))['id'], named.id)
         self.assertEqual(self.scan('gd', other.id)['id'], other.id, 'an address of a result holds an id')
 
+    def test_pictures_that_cannot_be_read_do_not_hide_the_result(self):
+        user, tries = max(self.visible(), key=lambda u: len(self.world.hosted[u.id])), []
+        self.world.fail(lambda q: tries.append(q) or 503 if '/art/' in q.path else None)
+        bare = self.scan('gd', user.name)['rows']
+        self.world.fail(None)
+        whole = self.scan('gd', user.name)['rows']
+        self.assertTrue(any(r['art'] for r in whole))
+        self.assertEqual(bare, [{**r, 'art': None} for r in whole])
+        self.assertEqual(len(tries), 1, 'not one request for each row')
+
     def test_our_data_missing_is_never_an_empty_result(self):
         self.world.fail(lambda q: 503 if '/people/' in q.path else None)
         with self.assertRaises(StoreError):
