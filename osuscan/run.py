@@ -95,18 +95,20 @@ def update():
         return 1
     # Without everyone who made it, a new map would be credited to one person only.
     accept, known = os.environ.get('ACCEPT') == 'true', state['done'].get('authors', 0)
-    if manifest and not accept and 0 < state['updated'] - known < SILENT_TOO_LONG:
+    if not accept and 0 < state['updated'] - known < SILENT_TOO_LONG:
         print('Not published yet: some authors could not be read. The next run asks again.', flush=True)
-        return 0
+        return 0 if manifest else 1
+    wrong = work.compared >= 20 and work.agreed < WRONG_IF_UNDER * work.compared
+    if wrong:
+        print(f'::error::Only {work.agreed} of {work.compared} profiles agree with our counts.', flush=True)
+        if not manifest and not accept:     # there are no totals to compare with yet, this is the only check
+            return 1
     if not share(state, store, manifest, accept):
         return 1
     if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
         print(f'::error::No update got to its end for {silent / 3600:.0f} hours.', flush=True)
         return 1
-    if work.compared >= 20 and work.agreed < WRONG_IF_UNDER * work.compared:
-        print(f'::error::Only {work.agreed} of {work.compared} profiles agree with our counts.', flush=True)
-        return 1
-    return 0
+    return 1 if wrong else 0
 
 
 def restore(path):

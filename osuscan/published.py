@@ -21,7 +21,7 @@ class Published:
         self.parsed = {}        # {name: (version, content)} for the few the server reads itself
         self.look_again = self.quiet_until = 0.0
         self.refreshing = threading.Lock()
-        self.reading = threading.Lock()
+        self.reading = {}       # {name: lock}: visitors of one file wait for one read of it, not for the others
 
     def current(self):
         """The newest manifest we have. Raises StoreError when there has never been one."""
@@ -75,7 +75,7 @@ class Published:
             raise StoreError(f'{name} was never published')
         known = self.files.get((name, version))
         if not known:
-            with self.reading:
+            with self.reading.setdefault(name, threading.Lock()):
                 known = self.files.get((name, version))
                 if not known:
                     known = self.files[name, version] = version, self._ask(read_file, name, version)

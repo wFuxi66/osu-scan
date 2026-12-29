@@ -12,6 +12,7 @@ import truth
 from helpers import Killed, reveal, small
 from fake_osu import World
 from osuscan import run, state
+from osuscan.osu import Osu
 from osuscan.store import Firebase, read_file, read_manifest
 
 URL, SECRET = 'https://fake.firebaseio.test', 'database-secret'
@@ -188,6 +189,28 @@ class RunTests(RunCase):
         self.assertEqual(self.published(), before)
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertNotEqual(self.published(), before)
+
+    def test_the_first_publish_waits_for_the_authors_too(self):
+        self.run_it()
+        os.remove(self.state_file)
+        host, other = [u.id for u in self.world.users.values() if u.visible][:2]
+        self.world.new_set(host, [('osu', [host, other])], 'ranked')
+        self.world.advance(1)
+        live = {'FIREBASE_NS': 'preprod', 'SEED_NS': 'dev'}
+        self.assertEqual(self.run_it(fail=lambda q: 500 if q.kind in ('beatmaps', 'set') else None, **live), 1, self.log)
+        self.assertIsNone(self.world.firebase.get('preprod/v2/manifest'))
+        self.assertEqual(self.run_it(**live), 0, self.log)
+
+    def test_a_first_read_that_osu_disagrees_with_is_not_published(self):
+        real = Osu.profile
+
+        def off(osu, who, key='id'):
+            answer = real(osu, who, key)
+            return {**answer, 'guest_beatmapset_count': answer['guest_beatmapset_count'] + 5}
+        with mock.patch.object(Osu, 'profile', off):
+            self.assertEqual(self.run_it(), 1, self.log)
+        self.assertIn('profiles agree with our counts', self.log)
+        self.assertIsNone(self.world.firebase.get('dev/v2/manifest'))
 
     def test_one_map_with_unreadable_authors_does_not_hold_back_every_update(self):
         self.run_it()

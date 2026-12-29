@@ -260,6 +260,27 @@ class PublishedTests(Case):
                 self.published.gzipped('top')
         self.assertEqual(seen, ['home', 'top'])
 
+    def test_a_slow_file_holds_up_only_its_own_visitors(self):
+        with self.world.installed():
+            fresh, real, go = Published(self.store), published_module.read_file, threading.Event()
+            fresh.current()
+
+            def slow(store, name, version, timeout):
+                if name == 'top':
+                    go.wait(5)
+                return real(store, name, version, timeout)
+            with mock.patch.object(published_module, 'read_file', slow):
+                stuck = threading.Thread(target=fresh.gzipped, args=('top',))
+                stuck.start()
+                other = threading.Thread(target=fresh.gzipped, args=('home',), daemon=True)
+                other.start()
+                other.join(2)
+                waited = other.is_alive()
+                go.set()
+                stuck.join()
+                other.join()
+        self.assertFalse(waited)
+
     def test_nothing_published_yet_says_so(self):
         with self.world.installed(), self.assertRaises(StoreError):
             Published(Firebase(self.world.firebase.url, self.world.firebase.secret, 'empty')).current()
