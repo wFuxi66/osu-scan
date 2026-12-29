@@ -43,7 +43,7 @@ python app.py           # http://localhost:5000
 
 An interrupted first run continues where it stopped. The pages stay empty until it is done.
 
-Run the tests with `python -m unittest discover tests`. They need Node 22 or newer, but no network and no keys.
+Run the tests with `python tests/all.py`. They need Node 22 or newer, but no network and no keys.
 
 ## How it works
 

@@ -21,4 +21,4 @@ jobs:
         with:
           node-version: '22'
       - run: pip install -r requirements.txt
-      - run: python -m unittest discover tests
+      - run: python tests/all.py
