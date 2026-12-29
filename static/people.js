@@ -1,0 +1,60 @@
+// Shared by every page: names, numbers, pictures and rows of buttons.
+const $ = id => document.getElementById(id);
+const PAGE = JSON.parse($('page').textContent);     // what the server wrote into this page
+const num = n => (n || 0).toLocaleString('en-US');
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const ordinal = n => num(n) + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ESCAPES[c]);
+
+// Stand-ins for a name. They carry the person's own id: a real player is called Unknown_player.
+const isGone = (id, name) => name === `User_${id}`;          // restricted or deleted: there is no profile to link to
+const isUnread = (id, name) => name === `Unknown_${id}`;     // not read yet, so it keeps its link
+const plainName = (id, name) => isGone(id, name) ? 'Restricted account' : isUnread(id, name) ? 'unknown mapper' : esc(name);
+const nameLink = (id, name) => isGone(id, name)
+    ? `<span class="gone">${plainName(id, name)}</span>`
+    : `<a href="https://osu.ppy.sh/users/${id}" target="_blank" rel="noopener">${plainName(id, name)}</a>`;
+
+// A row is one person { id, name }, or a pair { id, name1, id2, name2 }. `art` is their
+// most played set as [set id, title, artist], when they have one.
+const naming = (r, one) => r.id2 ? `${one(r.id, r.name1)} × ${one(r.id2, r.name2)}` : one(r.id, r.name);
+const rowName = r => naming(r, plainName);
+const rowLinks = r => naming(r, nameLink);
+// The initial sits underneath, so a missing avatar degrades to a letter, not an empty tile.
+const face = (id, name) => `<span class="face" aria-hidden="true">${isGone(id, name) || isUnread(id, name) ? '?' : esc((name || '?').trim().charAt(0).toUpperCase())}`
+    + `<img src="https://a.ppy.sh/${id}" alt="" loading="lazy" decoding="async"></span>`;
+const faces = r => r.id2 ? `<span class="duo-face">${face(r.id, r.name1)}${face(r.id2, r.name2)}</span>` : face(r.id, r.name);
+
+const cover = (r, size) => `https://assets.ppy.sh/beatmaps/${r.art[0]}/covers/${size}.jpg`;
+// Map art where there is some, the person's own avatar out of focus where there is not.
+function artImg(r, size, extra = '') {
+    const avatar = `https://a.ppy.sh/${r.id}`;
+    return r.art
+        ? `<img src="${cover(r, size)}" alt="" decoding="async" ${extra} data-instead="${avatar}">`
+        : `<img class="soft" src="${avatar}" alt="" decoding="async" loading="lazy">`;
+}
+// The small picture shows at once, out of focus; the full one fades in over it.
+const sharpImg = (r, extra = '') => r.art ? `<img class="sharp" src="${cover(r, 'fullsize')}" alt="" ${extra}>` : '';
+// These events do not bubble, but they can be caught on the way down.
+document.addEventListener('load', e => { if (e.target.matches?.('.sharp')) e.target.classList.add('ready'); }, true);
+document.addEventListener('error', ({ target: img }) => {
+    if (img.tagName !== 'IMG') return;
+    if (!img.dataset.instead) return img.remove();
+    img.className = 'soft';
+    img.src = img.dataset.instead;
+    delete img.dataset.instead;
+}, true);
+
+let painted = null;
+function paintScene(r) {
+    const key = r && `${r.art?.[0]}:${r.art ? '' : r.id}`;
+    if (key === painted) return;        // the same picture again would only blink
+    painted = key;
+    $('backdrop').innerHTML = r ? artImg(r, 'card') : '';
+    $('poster').innerHTML = r ? artImg(r, 'card', 'class="preview"') + sharpImg(r, 'fetchpriority="high"') : '';
+}
+
+const day = (s, extra = {}) => new Date(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', ...extra });
+// A year is over once an update has run in a later one.
+const isOver = year => Boolean(PAGE.updated) && new Date(PAGE.updated).getUTCFullYear() > year;
+const getJSON = (url, options) => fetch(url, options).then(r => r.ok ? r.json() : Promise.reject(r.status));

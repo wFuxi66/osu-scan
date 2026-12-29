@@ -1,0 +1,296 @@
+"""Every file the site reads, computed from the state alone, so one map changing changes them all.
+
+Lists are stored column by column: the same figures take a third of the space.
+"""
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from zlib import crc32
+
+from .rules import BOARDS, COUNTED, MODES, NOMINATED, RANKED, credits, nomination_modes
+from .scan import entry
+
+FIRST_YEAR = 2007       # the year osu! ranked its first mapsets
+SHARDS = {'guests': 32, 'people': 128, 'ids': 32}
+# The figures of a mapper, each split by mode. `guest*` is their work on other people's sets.
+PLAYS = ('ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays')
+SETS = ('rankedSets', 'lovedSets', 'guestSets')
+FAVS = ('favs', 'lovedFavs')
+TOP = 100               # rows of each board a page can show before the whole board is there
+EXTRA = {'rankedSets': 'ranked', 'lovedSets': 'loved', 'guestSets': 'guest'}
+
+
+def shard(kind, key):
+    """The file that holds this person (by id) or this name (in lower case)."""
+    number = key if isinstance(key, int) else crc32(key.encode())
+    return f'{kind}/{number % SHARDS[kind]:02x}'
+
+
+def featured_year(now=None):
+    """The year the site opens on: through January, the one that just ended."""
+    now = now or datetime.now(timezone.utc)
+    return now.year - 1 if now.month == 1 else now.year
+
+
+class Tally:
+    """One walk over all mapsets."""
+
+    def __init__(self, state):
+        self.people = state['people']
+        self.mappers = defaultdict(Counter)     # {person: {(figure, mode): n}}
+        self.on_board = set()                   # a qualified set alone puts nobody on a board
+        self.art = {}                           # {person: (is host, plays, set id)}
+        self.guests = {}                        # {host: {guest: {mode: [plays, sets, loved plays]}}}
+        self.nominated = defaultdict(Counter)   # {person: {mode: n}}
+        self.nominated_art = {}
+        self.duos = Counter()                   # {(person, person, mode): sets}
+        self.years = {}
+        self.sets = state['sets']
+        for sid, bset in self.sets.items():
+            if bset['status'] in COUNTED:
+                self.add_mapset(sid, bset)
+            if bset['status'] in NOMINATED and bset['noms']:
+                self.add_nominations(sid, bset)
+
+    def name(self, uid):
+        """A placeholder tells the page which of the two it is: gone, or not read yet."""
+        known = self.people.get(uid) or {}
+        return known.get('name') or (f'User_{uid}' if known.get('gone') else f'Unknown_{uid}')
+
+    def title(self, sid):
+        return [sid, self.sets[sid]['title'], self.sets[sid]['artist']]
+
+    def art_of(self, *best):
+        """The cover shown behind someone: [set id, title, artist] of their most played set."""
+        return next((self.title(b[-1]) for b in best if b), None)
+
+    def year(self, bset):
+        return self.years.setdefault(int(bset['ranked'][:4]), {
+            'sets': 0, 'ranked': defaultdict(Counter), 'gds': defaultdict(Counter), 'noms': defaultdict(Counter),
+            'art': {'ranked': {}, 'gds': {}, 'noms': {}}})
+
+    def add_mapset(self, sid, bset):
+        host, loved, public = bset['host'], bset['status'] == 'loved', bset['status'] in BOARDS
+        year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
+        if year:
+            year['sets'] += 1
+        # Explicit covers stay off the boards.
+        cover = (bset['plays'], sid) if bset['title'] and not bset['nsfw'] and public else None
+
+        for uid, mode in credits(bset).items():
+            own = uid == host
+            self.mappers[uid]['guestSets' if not own else 'lovedSets' if loved else 'rankedSets', mode] += 1
+            if not own:
+                self.guest(host, uid, mode)[1] += 1
+            if not public:
+                continue
+            self.on_board.add(uid)
+            if cover:
+                self.art[uid] = max(self.art.get(uid, ()), (own, *cover))
+            if own:     # people favourite a set, not a difficulty, so only its host gets them
+                self.mappers[uid]['lovedFavs' if loved else 'favs', mode] += bset['favs']
+            if year:
+                board = 'ranked' if own else 'gds'
+                year[board][uid][mode] += 1
+                if cover:
+                    year['art'][board][uid] = max(year['art'][board].get(uid, ()), cover)
+
+        for m in bset['maps'] if public else ():
+            if not m.counted:
+                continue
+            for uid in m.makers:        # a collab counts in full for everyone on it
+                own, loved_map = uid == host, m.status == 'loved'
+                self.mappers[uid][PLAYS[2 * (not own) + loved_map], m.mode] += m.plays
+                if not own:
+                    cell = self.guest(host, uid, m.mode)
+                    cell[0] += m.plays
+                    cell[2] += m.plays * loved_map
+
+    def guest(self, host, uid, mode):
+        return self.guests.setdefault(host, {}).setdefault(uid, {}).setdefault(mode, [0, 0, 0])
+
+    def add_nominations(self, sid, bset):
+        modes = {uid: nomination_modes(bset, uid, (self.people.get(uid) or {}).get('modes', ()))
+                 for uid in sorted(bset['noms'])}
+        year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
+        cover = (bset['plays'], sid) if bset['title'] and not bset['nsfw'] else None
+        for uid, (mode, *_) in modes.items():
+            self.nominated[uid][mode] += 1
+            if cover:
+                self.nominated_art[uid] = max(self.nominated_art.get(uid, ()), cover)
+            if year:
+                year['noms'][uid][mode] += 1
+                if cover:
+                    year['art']['noms'][uid] = max(year['art']['noms'].get(uid, ()), cover)
+        pairs = list(modes.items())
+        for i, (first, theirs) in enumerate(pairs):
+            for second, others in pairs[i + 1:]:
+                if shared := next((m for m in theirs if m in others), None):
+                    self.duos[first, second, shared] += 1
+
+    # ---- The files ----
+
+    def mappers_file(self):
+        ids = sorted(self.on_board, key=lambda uid: (-sum(
+            self.mappers[uid][f, m] for f in PLAYS for m in MODES), uid))
+        return {
+            'sets': sum(s['status'] in BOARDS for s in self.sets.values()),
+            'id': ids, 'name': [self.name(uid) for uid in ids],
+            'subs': [self.people.get(uid, {}).get('subs', 0) for uid in ids],
+            'cover': [self.art[uid][-1] if uid in self.art else 0 for uid in ids],
+            'figures': {f: {m: [self.mappers[uid][f, m] for uid in ids] for m in MODES} for f in PLAYS + SETS + FAVS},
+            # Sets a profile counts and nobody can point to: in the total, under no mode.
+            'extra': {f: {i: n for i, uid in enumerate(ids) if (n := self.people.get(uid, {}).get(
+                'extra', {}).get(kind))} for f, kind in EXTRA.items()},
+        }
+
+    def nominators_file(self):
+        ids = self.nominators()
+        return {
+            'sets': sum(s['status'] in NOMINATED and bool(s['noms']) for s in self.sets.values()),
+            'id': ids, 'name': [self.name(uid) for uid in ids],
+            'art': [self.art_of(self.nominated_art.get(uid)) for uid in ids],
+            'figures': {m: [self.nominated[uid][m] for uid in ids] for m in MODES},
+        }
+
+    def nominators(self):
+        return sorted(self.nominated, key=lambda uid: (-sum(self.nominated[uid].values()), uid))
+
+    def duos_file(self):
+        """[places in the last list, places again, places in MODES, how many sets, the ids]."""
+        ids = self.nominators()
+        at = {uid: i for i, uid in enumerate(ids)}
+        duos = sorted(self.duos.items(), key=lambda d: (-d[1], d[0]))
+        return [[at[a] for (a, _, _), _ in duos], [at[b] for (_, b, _), _ in duos],
+                [MODES.index(m) for (_, _, m), _ in duos], [n for _, n in duos], ids]
+
+    def everyone(self):
+        """{board: [(figure, person)]} with no filter on, highest first, in the order the page uses."""
+        def total(uid, figures):
+            extra = self.people.get(uid, {}).get('extra', {})
+            return sum(self.mappers[uid][f, m] for f in figures for m in MODES) + sum(
+                extra.get(EXTRA.get(f), 0) for f in figures)
+
+        values = {'mappers': {uid: total(uid, PLAYS) for uid in self.on_board},
+                  'sets': {uid: total(uid, SETS) for uid in self.on_board},
+                  'favs': {uid: total(uid, FAVS) for uid in self.on_board},
+                  'subs': {uid: self.people.get(uid, {}).get('subs', 0) for uid in self.on_board},
+                  'bns': {uid: sum(modes.values()) for uid, modes in self.nominated.items()}}
+        return {board: sorted(((n, uid) for uid, n in people.items() if n > 0),
+                              key=lambda r: (-r[0], self.name(r[1]).lower(), r[1]))
+                for board, people in values.items()}
+
+    def top_file(self, everyone):
+        """The first rows of every board, with each person's figure and place on the others."""
+        places = {}
+        for board, rows in everyone.items():
+            place = 0
+            for i, (n, uid) in enumerate(rows):
+                if not i or n != rows[i - 1][0]:
+                    place = i + 1
+                places.setdefault(uid, {})[board] = [n, place]
+        boards = {board: {'total': len(rows), 'rows': [
+            {'id': uid, 'name': self.name(uid), 'art': self.cover_on(board, uid), 'on': places[uid]}
+            for _, uid in rows[:TOP]]} for board, rows in everyone.items()}
+        duos = sorted(self.duos.items(), key=lambda d: (-d[1], f'{self.name(d[0][0])} {self.name(d[0][1])}'.lower(), d[0]))
+        boards['duos'] = {'total': len(duos), 'rows': [
+            {'id': a, 'name1': self.name(a), 'id2': b, 'name2': self.name(b), 'mode': mode, 'v': n,
+             'art': self.cover_on('bns', a) or self.cover_on('bns', b)} for (a, b, mode), n in duos[:TOP]]}
+        return boards
+
+    def cover_on(self, board, uid):
+        own = self.art.get(uid)
+        nominated = self.nominated_art.get(uid)
+        return self.art_of(*((nominated, own) if board == 'bns' else (own, nominated)))
+
+    def year_file(self, number):
+        year = self.years.get(number)
+
+        def board(key):
+            """[id, name, sets per mode, cover], highest first."""
+            rows = [[uid, self.name(uid), [modes[m] for m in MODES], self.art_of(year['art'][key].get(uid))]
+                    for uid, modes in year[key].items()]
+            return sorted(rows, key=lambda r: (-sum(r[2]), r[1].lower(), r[0]))
+
+        return {'sets': year['sets'] if year else 0,
+                **{key: board(key) if year else [] for key in ('ranked', 'gds', 'noms')}}
+
+    def home_file(self, year_file, year, top):
+        """The few names the home page shows, so that it need not read whole boards."""
+        def best_of(rows):
+            return [{'id': uid, 'name': name, 'v': sum(modes), 'art': art} for uid, name, modes, art in rows[:5]]
+
+        all_time = []
+        for board in ('mappers', 'sets', 'favs', 'subs', 'bns', 'duos'):
+            for best in top[board]['rows'][:1]:
+                row = {'board': board, 'v': best['on'][board][0] if 'on' in best else best['v'],
+                       **{k: v for k, v in best.items() if k not in ('on', 'mode')}}
+                if board == 'duos':     # the second of the pair: the first is often the top nominator again
+                    row['art'] = self.cover_on('bns', best['id2']) or best['art']
+                all_time.append(row)
+        return {'year': year, 'boards': {k: best_of(year_file[k]) for k in ('ranked', 'gds', 'noms')},
+                'all_time': all_time}
+
+    def guest_files(self):
+        """What each guest made on one host's sets, for the board to leave out."""
+        files = {f'guests/{i:02x}': {} for i in range(SHARDS['guests'])}
+        for host, guests in self.guests.items():
+            files[shard('guests', host)][host] = guests
+        return files
+
+    def people_files(self):
+        """Per person, the mapsets behind the four scans of the home page (see scan.py)."""
+        people = {}
+
+        def lists(uid):
+            return people.setdefault(uid, {'hosted': [], 'guest': [], 'nominated': [],
+                                           'extra': self.people.get(uid, {}).get('extra', {})})
+
+        for sid, s in self.sets.items():
+            if s['status'] not in COUNTED:
+                continue
+            hosted, elsewhere = entry(sid, s, 'guests'), entry(sid, s, 'host')
+            lists(s['host'])['hosted'].append(hosted)
+            for uid, _ in hosted[3]:
+                lists(uid)['guest'].append(elsewhere)
+            for uid in hosted[4]:
+                lists(uid)['nominated'].append(elsewhere)
+
+        files = {f'people/{i:02x}': {'people': {}, 'names': {}} for i in range(SHARDS['people'])}
+        for uid, theirs in people.items():
+            file = files[shard('people', uid)]
+            file['people'][uid] = theirs
+            for other in {uid, *(u for h in theirs['hosted'] for u in [*(g[0] for g in h[3]), *h[4]]),
+                          *(s[3] for s in theirs['guest'] + theirs['nominated'])}:
+                file['names'][other] = self.name(other)
+        return files
+
+    def id_files(self):
+        files = {f'ids/{i:02x}': {} for i in range(SHARDS['ids'])}
+        for uid, p in self.people.items():
+            if p['name'] and not p['gone']:
+                files[shard('ids', p['name'].lower())][p['name'].lower()] = uid
+        return files
+
+    def totals(self):
+        """What a person would notice if it suddenly changed."""
+        public = [s for s in self.sets.values() if s['status'] in BOARDS]
+        return {'mapsets': len(public), 'plays': sum(s['plays'] for s in public),
+                'favourites': sum(s['favs'] for s in public), 'mappers': len(self.on_board),
+                'guest credits': sum(n for c in self.mappers.values() for (f, _), n in c.items() if f == 'guestSets'),
+                'nominations': sum(sum(c.values()) for c in self.nominated.values()),
+                # People, not subscribers: one very followed mapper being restricted is no lost data.
+                'mappers with subscribers': sum(p['subs'] > 0 for p in self.people.values()),
+                **{f'mapsets of {y}': tally['sets'] for y, tally in sorted(self.years.items())}}
+
+
+def build(state):
+    """({file name: content}, totals)."""
+    now = datetime.fromtimestamp(state['updated'], timezone.utc)
+    tally, year = Tally(state), featured_year(now)
+    files = {f'year/{y}': tally.year_file(y) for y in range(FIRST_YEAR, now.year + 1)}
+    top = tally.top_file(tally.everyone())
+    files |= {'mappers': tally.mappers_file(), 'nominators': tally.nominators_file(), 'duos': tally.duos_file(),
+              'top': top,
+              'art': {uid: tally.art_of(tally.art[uid]) for uid in sorted(tally.art)},
+              'home': tally.home_file(files[f'year/{year}'], year, top)}
+    return files | tally.guest_files() | tally.people_files() | tally.id_files(), tally.totals()

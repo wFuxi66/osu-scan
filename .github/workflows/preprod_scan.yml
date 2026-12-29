@@ -1,199 +1,90 @@
-name: Site Scan
+name: Update
 
-# Fills the Firebase prefix the site reads: `preprod/` from main (the name is historical),
-# `dev/` from any other branch.
+# Every hour: read what changed on osu!, compute the boards, publish what changed.
+# See osuscan/update.py for what is read and how often.
 #
-# Both scans run once a day at 00:00 UTC. Each run re-reads the profiles whose counts moved and
-# a quarter of the others, so a subscriber figure is about four days old at most. The other times
-# are a catch-up that only runs while mappers are still missing a subscriber figure, which is what a
-# newly added profile field looks like until every profile has been read once.
+# The file keeps its old name because GitHub only lets another branch start a workflow that
+# already exists on main.
 on:
   schedule:
-    - cron: '0 0 * * *'
-    # Catch-up; skipped when there is no backlog.
-    - cron: '0 3,6,9,12,15,18,21 * * *'
+    # Away from the full hour, when GitHub starts everyone's jobs and drops some.
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
-      scans:
-        description: 'Which scans to run'
-        type: choice
-        default: 'both'
-        options: [both, mappers, bn]
+      live:
+        description: "Fill the live site's data from this branch (before merging a new layout)"
+        type: boolean
+        default: false
+      accept:
+        description: 'Publish even if the totals changed too much (after reading why)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
-  run-scan:
+  update:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 340
 
-    # Only for the keepalive step at the end, which pushes an empty commit.
-    permissions:
-      contents: write
-
-    # Never let two preprod runs write the same prefix at once.
+    # One update at a time over all branches, because they share osu!'s limit. The name is the one
+    # of the scans before this version, so that those never run beside it either.
     concurrency:
       group: preprod-scan
       cancel-in-progress: false
-      # By default a newer run takes the place of one already waiting, and the nightly - the
-      # only run that reads nominations - would be the one to go.
+      # Else a run started by hand is dropped when the next scheduled one arrives.
       queue: max
 
     env:
       PYTHONUNBUFFERED: "1"
-      # osu! asks for 60 requests a minute. The 2026-09-11 run sat at ~75 and tripped a
-      # flat 1800s hold roughly every 45 minutes - and a fixed penalty means going faster
-      # only collects it more often, never sooner-and-done. Staying under the line is both
-      # politer and, once the holds are counted, quicker.
-      OSU_RATE_PER_MIN: "60"
       OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
       FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
-      # main fills the live prefix. Every other branch shares `dev`, which the live site never reads.
-      FIREBASE_NS: ${{ github.ref_name == 'main' && 'preprod' || 'dev' }}
-      # Its own checkpoint and cache, so a preprod run never resumes from the monthly one
-      # or inherits its cached owners.
-      MAPPER_SCAN_STATE: preprod_scan_state.pickle
-      MAPPER_SCAN_CACHE: preprod_scan_cache.pickle
+      # The live site reads `preprod` (the name is historical). Every other branch shares `dev`.
+      FIREBASE_NS: ${{ (github.ref_name == 'main' || inputs.live) && 'preprod' || 'dev' }}
+      SEED_NS: dev      # an empty `preprod` starts from what `dev` already read
+      ACCEPT: ${{ inputs.accept }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
           cache: 'pip'
+      - run: pip install -r requirements.txt
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Refuse to run without Firebase
+      - name: Refuse to run without the database
         run: |
           if [ -z "$FIREBASE_URL" ] || [ -z "$FIREBASE_SECRET" ]; then
-            echo "::error::FIREBASE_URL / FIREBASE_SECRET are not set. Without them the scan"
-            echo "::error::writes local files the runner throws away, so it would look green"
-            echo "::error::and change nothing. Add the secrets, then re-run."
+            echo "::error::FIREBASE_URL and FIREBASE_SECRET are not set: the result would be thrown away."
             exit 1
           fi
 
-      # One place deciding what runs, rather than the same event test copied onto five steps.
-      # A catch-up run earns its place only if the published ladder still has mappers without
-      # a subscriber figure; a failed or unreadable check counts as no backlog, so the quiet
-      # answer is always to skip rather than to crawl 60k mapsets on a bad reading.
-      - name: Decide which scans this run does
-        id: plan
-        run: |
-          mappers=no
-          bn=no
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.scans }}" != "bn" ]; then mappers=yes; fi
-            if [ "${{ inputs.scans }}" != "mappers" ]; then bn=yes; fi
-          elif [ "${{ github.event.schedule }}" = "0 0 * * *" ]; then
-            mappers=yes
-            bn=yes
-          else
-            missing=$(curl -s --compressed --max-time 120 \
-              https://osu-scan.onrender.com/api/mappers_data \
-              | python3 -c "import json,sys; rows = json.load(sys.stdin).get('mappers') or []; print(sum(1 for r in rows if 'profile_mapping_subs' not in r and not r.get('no_profile')))" 2>/dev/null) || missing=""
-            # Anything that is not a plain count - an error page, a timeout, an empty body -
-            # reads as no backlog, so a bad check costs a skipped catch-up, never a crawl.
-            case "$missing" in ''|*[!0-9]*) missing=0 ;; esac
-            echo "$missing mapper(s) still without a subscriber figure."
-            if [ "$missing" -gt 0 ]; then mappers=yes; fi
-          fi
-          echo "Mapper scan: $mappers. BN scan: $bn."
-          echo "mappers=$mappers" >> "$GITHUB_OUTPUT"
-          echo "bn=$bn" >> "$GITHUB_OUTPUT"
+      # What the last update knew. Without it the run goes on from the published copy.
+      - uses: actions/cache/restore@v4
+        with:
+          path: state.json.gz
+          key: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-${{ env.FIREBASE_NS }}-
 
-      # A scan writes over the previous one, so what is live now is kept first. To put one back:
-      # download it from the run's page and run `python backup.py restore <file>`.
-      - name: Back up the published data
-        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
-        continue-on-error: true
-        run: python backup.py save backup.json.gz
+      - name: Update
+        id: update
+        run: python -m osuscan.run
 
-      - name: Keep the backup
-        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
-        continue-on-error: true
+      # Also after a failure: what was read stays read.
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('state.json.gz') != ''
+        with:
+          path: state.json.gz
+          key: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Once a day. The README says how to go back to one.
+      - name: Keep a backup
+        if: always() && steps.update.outputs.copied == 'yes'
         uses: actions/upload-artifact@v4
         with:
-          name: backup-before-${{ github.run_id }}
-          path: backup.json.gz
+          name: state-${{ env.FIREBASE_NS }}-${{ github.run_id }}
+          path: state.json.gz
           retention-days: 30
-          if-no-files-found: ignore
-
-      # The mapper scan checkpoints as it goes; carrying that file between runs means a
-      # killed runner or a rate-limit wall resumes instead of starting ~60k mapsets over.
-      - name: Restore mapper scan checkpoint
-        if: ${{ steps.plan.outputs.mappers == 'yes' }}
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            preprod_scan_state.pickle
-            preprod_scan_cache.pickle
-          key: preprod-mapper-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: preprod-mapper-
-
-      - name: Run mapper scan
-        id: mapper_scan
-        if: ${{ steps.plan.outputs.mappers == 'yes' }}
-        continue-on-error: true
-        run: |
-          for attempt in 1 2 3 4; do
-            echo "::group::Mapper scan attempt $attempt"
-            python run_scan.py mappers && exit 0
-            echo "::endgroup::"
-            echo "Attempt $attempt stopped short; resuming from the checkpoint in 2 minutes."
-            sleep 120
-          done
-          exit 1
-
-      - name: Save mapper scan checkpoint
-        if: ${{ always() && steps.plan.outputs.mappers == 'yes' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            preprod_scan_state.pickle
-            preprod_scan_cache.pickle
-          key: preprod-mapper-${{ github.run_id }}-${{ github.run_attempt }}
-
-      # A failed mapper scan must not cancel the BN scan, but a silent green run would
-      # hide it, so it is reported here and the job fails at the end.
-      - name: Report mapper scan failure
-        if: always() && steps.mapper_scan.outcome == 'failure'
-        run: echo "::error::Mapper scan failed after 4 attempts. Its checkpoint is cached; re-run to continue."
-
-      - name: Run BN scan
-        if: ${{ steps.plan.outputs.bn == 'yes' }}
-        run: python run_scan.py bn
-
-      - name: Compare the published figures with osu!
-        if: ${{ steps.plan.outputs.mappers == 'yes' || steps.plan.outputs.bn == 'yes' }}
-        run: python check_accuracy.py
-
-      # GitHub disables a scheduled workflow after 60 days of repository inactivity, and
-      # this is the only scheduled one: the site would simply stop updating, with nothing to
-      # see but a last-scan date getting older. An empty commit resets that clock - but only
-      # when nothing else has, because one every night would bury the history under a problem
-      # that never happened.
-      - name: Keep the schedule alive
-        if: always() && github.event.schedule == '0 0 * * *'
-        continue-on-error: true
-        run: |
-          quiet_days=$(( ($(date -u +%s) - $(git log -1 --format=%ct)) / 86400 ))
-          echo "Last commit on the default branch: $quiet_days days ago."
-          if [ "$quiet_days" -lt 30 ]; then
-            echo "The repository is active; nothing to keep alive."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit --allow-empty -m "chore: keep the scan schedule alive [skip ci]"
-          git push
-
-      - name: Fail the run if the mapper scan never finished
-        if: always() && steps.mapper_scan.outcome == 'failure'
-        run: exit 1

@@ -6,19 +6,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#15132e">
     <title>{% block title %}osu!scan{% endblock %}</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+    <link rel="icon" type="image/png" href="{{ static_file('favicon.png') }}">
     <link rel="preconnect" href="https://assets.ppy.sh">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=4) }}">
+    <link rel="preconnect" href="https://a.ppy.sh">
+    {# Inside the page, because fetching it first keeps a phone waiting 0.2 s longer for anything to show. #}
+    <style>
+{% include 'style.css' %}
+    </style>
+    {% for name in scripts %}
+    <script defer src="{{ static_file(name) }}"></script>
+    {% endfor %}
+    {% for url in preload %}
+    <link rel="preload" as="fetch" crossorigin href="{{ url }}">
+    {% endfor %}
 </head>
 
 <body>
     <header class="topbar">
         <a class="brand" href="/" aria-label="osu!scan">
-            <img src="{{ url_for('static', filename='favicon.png') }}" alt="" width="28" height="28">
+            <img src="{{ static_file('favicon.png') }}" alt="" width="28" height="28">
             <span>osu<em>!</em>scan</span>
         </a>
         <nav class="nav">
@@ -38,7 +44,7 @@
         <a class="support" href="https://paypal.me/wFuxi66/7.27" target="_blank" rel="noopener"><span>Support</span></a>
     </footer>
 
-    {% block scripts %}{% endblock %}
+    <script type="application/json" id="page">{% block data %}{}{% endblock %}</script>
 </body>
 
 </html>

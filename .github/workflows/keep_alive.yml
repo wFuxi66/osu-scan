@@ -1,0 +1,25 @@
+name: Keep the schedule alive
+
+# GitHub stops scheduled workflows after 60 days without a commit, and the site would then stop
+# updating without a word. An empty commit resets that clock, made only when nothing else has.
+on:
+  schedule:
+    - cron: '40 5 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          quiet_days=$(( ($(date -u +%s) - $(git log -1 --format=%ct)) / 86400 ))
+          echo "Last commit: $quiet_days days ago."
+          if [ "$quiet_days" -ge 30 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "chore: keep the update schedule alive [skip ci]"
+            git push
+          fi
