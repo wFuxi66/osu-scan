@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% from "_scene.html" import scene %}
 {% set page = 'scan' %}
-{# title prefix: (headline, what a row counts, what was read). Loved sets are not nominated. #}
+{% set scripts = ['people.js', 'stage.js', 'results.js'] %}
+{# scan: (headline, what a row counts, which mapsets were read). Loved sets are not nominated. #}
 {% set headline, unit, kinds = {
-'Guest Difficulties for': ('Who guest-mapped for', 'mapsets', 'ranked, qualified and loved'),
-'Guest Difficulties by': ('Whose sets were guest-mapped by', 'mapsets', 'ranked, qualified and loved'),
-'Nominated for': ('Who nominated', 'nominations', 'ranked and qualified'),
-'Nominated by': ('Most nominated by', 'mapsets', 'ranked and qualified'),
-}.get(title_prefix, (title_prefix or '', 'entries', 'counted')) %}
+'gd': ('Who guest-mapped for', 'mapsets', 'ranked, qualified and loved'),
+'gd_hosts': ('Whose sets were guest-mapped by', 'mapsets', 'ranked, qualified and loved'),
+'nominators': ('Who nominated', 'nominations', 'ranked and qualified'),
+'bn': ('Most nominated by', 'mapsets', 'ranked and qualified'),
+}[result.mode] if result else ('', '', '') %}
 
-{% block title %}{% if expired %}Results expired{% else %}{{ headline }} {{ username }}{% endif %} — osu!scan{% endblock %}
+{% block title %}{% if expired %}Results expired{% else %}{{ headline }} {{ result.name }}{% endif %} — osu!scan{% endblock %}
 
 {% block content %}
 {% call(part) scene('Find someone in this scan') %}
@@ -17,46 +18,25 @@
 {% if expired %}
 <h1>These results have expired</h1>
 <p class="sub">Scan results are kept for a short while. Running the scan again takes about as long as the first time.</p>
+<div class="slant"><a href="/"><span>Run a new scan</span></a></div>
 {% else %}
-<h1>{{ headline }} {{ username }}</h1>
-<p class="sub">{{ leaderboard|length }} {{ 'person' if leaderboard|length == 1 else 'people' }}{% if sets_read %}, read
-    across {{ sets_read }} {{ kinds }} {{ 'set' if sets_read == 1 else 'sets' }}{% endif %}.</p>
-{% endif %}
-<div class="slant"><a href="/"><span>{{ 'Run a new scan' if expired else 'Scan someone else' }}</span></a></div>
-{% if listing_truncated %}
-<p class="notice">osu! stopped answering while listing {{ username }}’s sets, so some people are missing here. Run the
+{% set people = result.rows|length %}
+<h1>{{ headline }} {{ result.name }}</h1>
+<p class="sub">{{ people }} {{ 'person' if people == 1 else 'people' }}{% if result.sets %}, read
+    across {{ result.sets }} {{ kinds }} {{ 'set' if result.sets == 1 else 'sets' }}{% endif %}.</p>
+<div class="slant"><a href="/"><span>Scan someone else</span></a></div>
+{% if result.truncated %}
+<p class="notice">osu! stopped answering while listing {{ result.name }}’s sets, so some people are missing here. Run the
     scan again in a minute for the full picture.</p>
 {% endif %}
-{% if unread_sets %}
-<p class="notice">{{ unread_sets }} {{ 'set' if unread_sets == 1 else 'sets' }} could not be read, so some people are
+{% if result.unread %}
+<p class="notice">{{ result.unread }} {{ 'set' if result.unread == 1 else 'sets' }} could not be read, so some people are
     missing or count short here. Running the scan again picks up the rest.</p>
+{% endif %}
 {% endif %}
 {% endif %}
 {% endcall %}
 {% endblock %}
 
-{% block scripts %}
-<script>
-    {% include '_stage.js' %}
-
-    const ART = {{ (art or {})|tojson }};
-    const ROWS = rankAll({{ (leaderboard or [])|tojson }}.map(e => ({
-        id: e.mapper_id, name: e.mapper_name || 'Unknown_0', v: e.total_gds, last: e.last_gd_date && `${e.last_gd_date}T00:00:00Z`, loved: e.loved_gds, art: ART[e.mapper_id],
-    })));
-    const EMPTY = {{ ('' if expired else 'Nothing to rank yet for ' ~ username ~ '.')|tojson }};
-
-    function show(query) {
-        Stage.show(matching(ROWS, query), {
-            unit: {{ unit|tojson }}, total: ROWS.length,
-            facts: r => [
-                ...(r.last ? [['last one', day(r.last, { month: 'short', year: 'numeric' })]] : []),
-                ...(r.loved ? [['of them loved', num(r.loved)]] : []),
-            ],
-            empty: query ? nobody(query) : esc(EMPTY),
-        });
-    }
-    show('');
-    document.querySelector('.filters').hidden = !ROWS.length;
-    $('q').oninput = e => show(e.target.value.trim().toLowerCase());
-</script>
-{% endblock %}
+{% block data %}{{ ({'rows': [], 'empty': ''} if expired else {'rows': result.rows, 'unit': unit, 'loved': result.mode in ('gd', 'gd_hosts'),
+    'empty': 'Nothing to rank yet for ' ~ result.name ~ '.'})|tojson }}{% endblock %}
