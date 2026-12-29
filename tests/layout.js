@@ -16,7 +16,7 @@ const CHROME = process.env.CHROME || {
 const PORT = 9400 + Math.floor(Math.random() * 400);
 const TABS = 5;
 
-const SIZES = [[360, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [1100, 800], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440]];
+const SIZES = [[360, 640], [390, 844], [844, 390], [768, 1024], [1024, 768], [1200, 800], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440]];
 const END = `for (const e of [document.scrollingElement, document.querySelector('#carousel')]) if (e) e.scrollTop = 1e9`;
 const MIDDLE = `for (const e of [document.scrollingElement, document.querySelector('#carousel')]) if (e) e.scrollTop = 2500`;
 const type = text => `const q = document.querySelector('#q'); q.focus({ preventScroll: true }); q.value = '${text}'; q.dispatchEvent(new Event('input'))`;
@@ -45,7 +45,7 @@ const STATES = {
 
 // Runs in the page.
 function look() {
-    const found = new Set(), phone = innerWidth < 1100;
+    const found = new Set(), phone = innerWidth < 1200;
     const box = e => e.getBoundingClientRect();
     const seen = e => {
         const r = box(e), s = getComputedStyle(e);
@@ -72,7 +72,12 @@ function look() {
         const r = box(e);
         if (e.innerText.trim() && !e.closest('.slant, .timeline') && (r.left < -2 || r.right > innerWidth + 2)) found.add(`off the screen: ${name(e)}`);
     }
-    for (const e of all('.panel .who')) if (e.clientWidth < 76 && e.scrollWidth > e.clientWidth) found.add(`no room for the name: ${name(e)}`);
+    const list = document.querySelector('#carousel') && box(document.querySelector('#carousel'));
+    for (const e of all('.panel .who')) {
+        const middle = box(e).top + box(e).height / 2;
+        if (!phone && (middle < list.top + list.height * .1 || middle > list.top + list.height * .9)) continue;      // fading out
+        if (e.clientWidth < 76 && e.scrollWidth > e.clientWidth) found.add(`no room for the name: ${name(e)}`);
+    }
     for (const e of all('.slant [aria-pressed=true]')) if (box(e).left < 0 || box(e).right > innerWidth) found.add(`open board out of view: ${name(e)}`);
     if (page.querySelector('.slant [aria-pressed=true]') && !all('.slant [aria-pressed=true]').length && scrollY < 100) found.add('open board out of view');
     const [head, info] = document.querySelector('.left')?.children || [];
@@ -103,7 +108,7 @@ async function openTab() {
 async function check({ send, run, errors }, [width, height], state) {
     const [address, action] = STATES[state];
     errors.length = 0;
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1100 });
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1200 });
     await send('Page.navigate', { url: SITE + address });
     for (let i = 0; i < 60; i++) {
         await sleep(100);

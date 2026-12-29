@@ -1298,7 +1298,7 @@ footer .support span {
     transform: skewX(10deg);
 }
 
-@media (min-width: 1100px) and (max-width: 1420px) {
+@media (min-width: 1200px) and (max-width: 1420px) {
     .panel .in {
         gap: 11px;
     }
@@ -1315,7 +1315,7 @@ footer .support span {
     }
 }
 
-@media (min-width: 1100px) and (max-height: 760px) {
+@media (min-width: 1200px) and (max-height: 760px) {
     .who-row .face {
         width: 56px;
         height: 56px;
@@ -1340,7 +1340,7 @@ footer .support span {
 }
 
 /* Same width as `narrow` in static/stage.js. Any wider layout needs it for the names in the list. */
-@media (max-width: 1099px) {
+@media (max-width: 1199px) {
     .topbar {
         gap: 8px;
         height: 60px;
