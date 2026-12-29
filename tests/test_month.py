@@ -47,7 +47,7 @@ class MonthTests(unittest.TestCase):
         self.assertLess(max(now - p['read'] for p in site.state()['people'].values()), 30 * 86400 + late)
 
         # The rarest reads come round once a month. Then nothing at all may differ.
-        site.wait(30 * 24, every=8)
+        site.wait(30 * 24, every=24)
         self.assertEqual(self.wrong(site), [])
 
     def wrong(self, site):

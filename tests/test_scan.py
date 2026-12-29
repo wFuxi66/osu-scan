@@ -19,16 +19,23 @@ NAMES = {'gd': 'guests', 'nominators': 'nominators', 'gd_hosts': 'hosts', 'bn': 
 
 
 class Case(unittest.TestCase):
-    def setUp(self):
-        self.world = small()
-        hide = reveal(self.world)
-        self.site = Site(self.world)
+    @classmethod
+    def setUpClass(cls):
+        world = small()
+        hide = reveal(world)
+        site = Site(world)
         hide()
-        self.site.wait(24 * 30, every=24)       # the hidden ones are known by now
+        site.wait(24 * 30, every=24)       # the hidden ones are known by now
+        cls.files, cls.updated = site.files(), site.state()['updated']
+
+    def setUp(self):
+        self.world = small()                # the same world again, as it is at that moment
+        reveal(self.world)()
+        self.world.sleep(self.updated + 600 - self.world.now.timestamp())
         self.osu = Osu(1000, patience=20)
         self.store = Firebase(self.world.firebase.url, self.world.firebase.secret, 'dev')
         with self.world.installed():
-            publish(self.store, self.site.files(), {}, None, updated=self.site.state()['updated'])
+            publish(self.store, self.files, {}, None, updated=self.updated)
             self.published = Published(self.store)
             self.published.current()
 

@@ -148,7 +148,7 @@ class Nominations(Case):
         before = self.figures(site)['nominators']
         busiest = max(before, key=lambda uid: sum(before[uid][1].values()) if self.world.users[uid].visible else 0)
         self.world.restrict(busiest)
-        site.wait(31 * 24, every=12)
+        site.wait(31 * 24, every=24)
         self.assertEqual(self.figures(site)['nominators'][busiest][1], before[busiest][1])
 
     def test_an_empty_nominated_list_is_checked_before_it_is_believed(self):
@@ -182,17 +182,17 @@ class Forgotten(Case):
         bset = next(s for s in self.world.sets.values() if s.status == 'loved')
         self.world.take_down(bset.id)
         self.world.restrict(bset.host)
-        site.wait(8 * 24)
+        site.wait(8 * 24, every=24)
         self.assertIn(bset.id, site.state()['sets'], 'taken down still counts')
         self.world.delete(bset.id)
-        site.wait(31 * 24, every=12)
+        site.wait(31 * 24, every=24)
         self.assertNotIn(bset.id, site.state()['sets'])
 
     def test_a_new_name_shows_within_a_week_everywhere(self):
         site = Site(self.world)
         renamed = next(u for u in self.world.users.values() if u.visible and u.subs == 0 and self.world.hosted[u.id])
         self.world.rename(renamed.id, 'A New Name')
-        site.wait(7 * 24, every=3)
+        site.wait(7 * 24, every=12)
         files = site.files()
         shard = files[boards.shard('people', renamed.id)]
         self.assertEqual(shard['names'][renamed.id], 'A New Name')
@@ -204,7 +204,7 @@ class Forgotten(Case):
         before = self.figures(site)['names']
         uid = next(uid for uid in before if self.world.users[uid].visible)
         self.world.restrict(uid)
-        site.wait(31 * 24, every=12)
+        site.wait(31 * 24, every=24)
         self.assertEqual(self.figures(site)['names'][uid], before[uid])
         self.assertTrue(site.state()['people'][uid]['gone'])
 
