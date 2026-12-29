@@ -710,7 +710,6 @@ button {
 
 .panel[aria-current=true] {
     --x: calc(var(--c, 0px) - 26px);
-    box-shadow: inset 0 0 0 3px #fff;
 }
 
 .panel:focus-visible {
