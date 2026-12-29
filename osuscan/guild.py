@@ -21,8 +21,9 @@ def nominators():
             answer = requests.get(f'{URL}/{page}', timeout=30)
             answer.raise_for_status()
             for user in answer.json()['users']:
-                found.setdefault(user['osuId'], (user['osuId'], user['username'], modes_of(user)))
-    except (requests.RequestException, ValueError, KeyError) as e:
+                uid = int(user['osuId'])
+                found.setdefault(uid, (uid, user['username'], modes_of(user)))
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:     # or nonsense
         print(f"Mapper's Guild did not answer ({type(e).__name__}); its list stays as it was.", flush=True)
         return None
     return list(found.values())

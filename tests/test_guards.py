@@ -1,5 +1,6 @@
 """Each guard of the update on its own. Most mistakes would also heal later by another way, which
 is why the month in test_month.py does not notice when one of these is gone."""
+import json
 import os
 import random
 import tempfile
@@ -95,6 +96,17 @@ class UpdateTests(unittest.TestCase):
         self.world.sleep(8 * 86400)
         work = self.site.update(fail=lambda q: 'partial' if q.kind == 'search' else None)
         self.assertLess(work.osu.requests['mapsets'], 15)
+
+    def test_nonsense_from_mappers_guild_stops_no_update(self):
+        someone = {'osuId': 5, 'username': 'x', 'modesInfo': [], 'history': []}
+        for answer in (None, [someone], {'users': None}, {'users': ['x']}, {'users': [someone, {**someone, 'osuId': None}]},
+                       {'users': [{**someone, 'history': ['osu']}]}):
+            before = self.site.state()['nominators']
+            self.world.sleep(86400)
+            with mock.patch.object(self.world, '_guild', lambda *_: (200, json.dumps(answer).encode())):
+                self.site.update()
+            self.assertIn('its list stays as it was', self.site.log)
+            self.assertEqual(self.site.state()['nominators'], before)
 
     def test_the_busiest_pages_are_read_every_day(self):
         pages = [[str(n), ['', n], 0, 10_000_000 / (n + 1)] for n in range(1240)]     # a few huge ones
