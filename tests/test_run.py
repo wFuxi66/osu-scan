@@ -340,6 +340,17 @@ class RunTests(RunCase):
         self.world.advance(1)
         self.assertEqual(self.run_it(), 0, self.log)
 
+    def test_a_new_first_read_that_does_not_end_is_reported(self):
+        self.run_it()
+        codes = []
+        with mock.patch.object(state, 'VERSION', state.VERSION + 1):     # neither saved state can be used
+            for _ in range(5):
+                self.world.sleep(7 * 3600)
+                codes.append(self.run_it(fail=lambda q: 503 if 'osu.ppy.sh' in q.url else None))
+            self.assertEqual(codes, [0, 0, 0, 1, 1], self.log)
+            self.assertIn('::error::', self.log)
+            self.assertEqual(self.run_it(), 0, self.log)
+
     def test_profiles_that_stay_unreadable_are_reported_and_hold_nothing_back(self):
         self.run_it()
         codes = []

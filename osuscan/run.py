@@ -102,7 +102,10 @@ def update():
     if not state['complete']:
         print('The first read is not over. The site keeps the last good data; the next run goes on.', flush=True)
         if manifest:
-            return 0
+            if state['updated'] - manifest.get('updated', 0) <= 24 * 3600:      # it takes about 7 hours
+                return 0
+            print('::error::Nothing new was published for a day, and the first read is still not over.', flush=True)
+            return 1
         print('::error::Nothing is published yet: start this again.', flush=True)
         return 1
     # Without everyone who made it, a new map would be credited to one person only.
