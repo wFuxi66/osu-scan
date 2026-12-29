@@ -258,6 +258,17 @@ class UpdateTests(unittest.TestCase):
             self.site.update(1)
         self.assertEqual(set(self.site.state()['sets'][bset.id]['noms']), {uid for uid, _ in bset.noms})
 
+    def test_one_nominator_whose_list_is_broken_does_not_stop_the_search_for_the_others(self):
+        bset = next(s for s in self.world.sets.values() if s.status == 'ranked' and len(s.noms) == 2)
+        kept = self.site.state()
+        known = kept['sets'][bset.id]
+        known.update(noms=dict(list(known['noms'].items())[:1]), noms_sure=False)
+        broken = next(uid for uid in kept['nominators'] if uid not in known['noms'])
+        kept['people'][broken]['listed'] = 0
+        self.site.saved = state.dump(kept)
+        self.site.update(1, fail=lambda q: 500 if q.kind == 'listing' else None)
+        self.assertEqual(set(self.site.state()['sets'][bset.id]['noms']), {uid for uid, _ in bset.noms})
+
     def test_a_missed_qualified_map_is_found_within_a_day(self):
         sid = self.world.new_set(status='qualified')
         no_events = lambda q: 500 if q.kind in ('events', 'user', 'listing') else None

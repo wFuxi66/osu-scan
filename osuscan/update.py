@@ -357,8 +357,9 @@ class Update:
 
     def find_gaps(self):
         """Two people nominate a set. Where our lists name fewer, only its own page can tell."""
-        if any(not self.people[uid]['listed'] for uid in self.state['nominators'] if uid in self.people):
-            return      # their lists come first, and answer most of it for less
+        unread = sum(not self.people[uid]['listed'] for uid in self.state['nominators'] if uid in self.people)
+        if unread > FAILURES_TOLERATED:
+            return      # their lists come first, and answer most of it for less; a few can be broken for good
         for sid in self.seed['sets'].keys() - self.sets.keys():     # taken down, or gone by now
             self.look_at(sid)
         self.seed['sets'].clear()
