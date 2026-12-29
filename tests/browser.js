@@ -90,3 +90,12 @@ test('an address opens the board it was copied from', async () => {
         assert.deepStrictEqual((await open(page.address)).rows(), page.rows(), page.address);
     }
 });
+
+test('a list cut short says so, and can be asked for again', async () => {
+    const page = await open('', { lost: /mappers/ }), notice = page.$('notice');
+    assert.ok(page.rows().length && !notice.hidden && notice.innerHTML.includes('data-act="retry"'));
+    page.lost = /^$/;
+    page.run('ACTS.retry()');
+    await page.settle();
+    assert.ok(notice.hidden && page.run('got.mappers'));
+});

@@ -239,11 +239,12 @@ function render(stay = false) {
     renderLeaveOut();
     syncURL();
 
-    const here = cfg.files.every(name => got[name]);
+    const here = cfg.files.every(name => got[name]), lost = cfg.files.some(name => failed.has(name));
     if (firstRows[board] && !filtered() && !(here && settled('mappers') && settled('nominators'))) {
+        if (lost) notice(`Only the first ${num(firstRows[board].rows.length)} could be loaded.${button('retry', 'Try again')}`);
         return Stage.show(firstRows[board].rows, { unit: cfg.unit, map: cfg.map, total: firstRows[board].total, facts: factsThere, stay });
     }
-    if (cfg.files.some(name => failed.has(name))) return Stage.message('This board could not be loaded.', button('retry', 'Try again'));
+    if (lost) return Stage.message('This board could not be loaded.', button('retry', 'Try again'));
     if (!here || waiting) return Stage.message('Loading the board…');
     const all = rowsOf(board);
     Stage.show(matching(all, query), {
@@ -289,10 +290,12 @@ function renderLeaveOut() {
         : `Leaving out ${leftOut.length === 1 ? nameOf(leftOut[0].id) : `${leftOut.length} hosts`}`;
     redraw('chips', leftOut.map(h => `<button type="button" data-k="${h.id}" aria-busy="${!h.guests}" aria-label="Count ${nameOf(h.id)}’s sets again">${nameOf(h.id)} ×</button>`).join(''));
     $('host').disabled = leftOut.length >= MAX_LEFT_OUT;
-    $('notice').hidden = !notLeftOut.length || !canLeaveOut();
-    const html = !notLeftOut.length ? '' : `${notLeftOut.length === 1 ? nameOf(notLeftOut[0]) : `${notLeftOut.length} hosts`} could not be left out just now, so this board still counts the guest difficulties on their sets.`
-        + button('leave-out-again', 'Try again');
-    if (drawn.notice !== html) $('notice').innerHTML = drawn.notice = html;
+    notice(!notLeftOut.length || !canLeaveOut() ? '' : `${notLeftOut.length === 1 ? nameOf(notLeftOut[0]) : `${notLeftOut.length} hosts`} could not be left out just now, so this board still counts the guest difficulties on their sets.`
+        + button('leave-out-again', 'Try again'));
+}
+function notice(html) {
+    $('notice').hidden = !html;
+    if (html && drawn.notice !== html) $('notice').innerHTML = drawn.notice = html;
 }
 
 // An address can name somebody who is not on the board (any more).
