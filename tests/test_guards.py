@@ -142,6 +142,20 @@ class UpdateTests(unittest.TestCase):
         self.assertLess(max(now - p['read'] for p in self.site.state()['people'].values()), 30 * 86400)
         self.assertEqual(now, self.site.state()['done']['everything'])
 
+    def test_a_dead_search_is_not_a_good_update_and_costs_little(self):
+        before = self.site.state()['done']['everything']
+        self.world.sleep(8 * 86400)
+        work = self.site.update(fail=lambda q: 500 if q.kind == 'search' else None)
+        self.assertEqual(self.site.state()['done']['everything'], before)
+        self.assertLess(work.osu.seconds['map pages'] + work.osu.requests['map pages'], 80)
+
+    def test_a_broken_page_is_asked_for_once_a_run(self):
+        kept = self.site.state()
+        kept['check'] = [s.id for s in self.world.sets.values() if s.status == 'ranked'][:12]
+        self.site.saved = state.dump(kept)
+        work = self.site.update(1, fail=lambda q: 500 if q.kind == 'set' else None)
+        self.assertLess(work.osu.requests['mapsets'], 5 * 5 + 7 * 2 + 10)
+
     def test_a_set_the_search_still_lists_after_it_lost_its_rank(self):
         bset = next(s for s in self.world.sets.values() if s.status == 'ranked')
         real = Osu.search

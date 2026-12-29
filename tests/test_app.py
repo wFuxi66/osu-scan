@@ -13,7 +13,7 @@ from helpers import Site, reveal, small
 FIREBASE = {'FIREBASE_URL': 'https://fake.firebaseio.test', 'FIREBASE_SECRET': 'secret'}
 with mock.patch('dotenv.load_dotenv'), mock.patch.dict(os.environ, FIREBASE):
     import app as site
-from osuscan.osu import Osu, Unreadable
+from osuscan.osu import NotFound, Osu, Unreadable
 from osuscan.published import Published
 from osuscan.store import publish
 
@@ -211,6 +211,15 @@ class ScanTests(WebCase):
                    for n in range(11)]
         self.assertEqual([a.status_code for a in answers], [400] * 10 + [429], 'a made-up first address changes nothing')
         self.assertIn('Too many', answers[-1].get_json()['error'])
+
+    def test_made_up_addresses_do_not_use_up_the_scans_of_everyone(self):
+        uids = [u.id for u in self.world.users.values()][:12]
+        with self.world.installed():
+            site.published.current()
+            with mock.patch.object(site, 'run_scan', side_effect=NotFound('x')) as scans:
+                for uid in uids:
+                    self.client.get(f'/results_view/gd-{uid}')
+        self.assertLessEqual(scans.call_count, 10)
 
     def test_addresses_that_are_no_result(self):
         for address in ('a2b9c1d0-1111-2222-3333-444455556666', 'gd-', 'gd-x', 'other-5', 'gd-99999999999', 'gd-²',

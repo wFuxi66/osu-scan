@@ -106,6 +106,13 @@ class ScanTests(Case):
             self.assertFalse(self.scan('gd', user.name)['truncated'])
         self.assertEqual(self.asked, 1 + 1)     # the token
 
+    def test_a_known_difference_does_not_hide_a_map_that_slipped(self):
+        listed = [{'id': n, 'status': 'ranked'} for n in range(1, 121)]
+        pages = {0: listed[:100], 100: listed[101:]}        # the 101st slipped away
+        ours = {s['id'] for s in listed} - {5} | {500}      # one more left, one difference is known
+        osu = mock.Mock(listing=lambda uid, kind, offset: pages[offset])
+        self.assertNotIn(101, scan_module.changes(osu, 1, 'ranked', ours, 121, 1)[1])
+
     def test_a_very_long_list_is_not_read_to_its_end(self):
         pages = []
 
@@ -209,6 +216,7 @@ class PublishedTests(Case):
     def test_a_silent_database_is_not_asked_by_every_visitor(self):
         with self.world.installed():
             self.world.fail(lambda q: 'timeout' if q.kind.startswith('firebase') else None)
+            self.world.latency = 8
             before = self.world.counts['firebase get']
             for year in range(2008, 2020):
                 with self.assertRaises(StoreError):

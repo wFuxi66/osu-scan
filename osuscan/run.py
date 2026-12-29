@@ -94,11 +94,11 @@ def update():
         print('::error::Nothing is published yet: start this again.', flush=True)
         return 1
     # Without everyone who made it, a new map would be credited to one person only.
-    if manifest and state['updated'] - manifest.get('updated', 0) < SILENT_TOO_LONG and any(
-            m.owners is None for s in state['sets'].values() for m in s['maps']):
+    accept, known = os.environ.get('ACCEPT') == 'true', state['done'].get('authors', 0)
+    if manifest and not accept and 0 < state['updated'] - known < SILENT_TOO_LONG:
         print('Not published yet: some authors could not be read. The next run asks again.', flush=True)
         return 0
-    if not share(state, store, manifest, accept=os.environ.get('ACCEPT') == 'true'):
+    if not share(state, store, manifest, accept):
         return 1
     if (silent := state['updated'] - state['done'].get('everything', state['line'])) > SILENT_TOO_LONG:
         print(f'::error::No update got to its end for {silent / 3600:.0f} hours.', flush=True)

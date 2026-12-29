@@ -160,7 +160,7 @@ def too_many(error):
 # Kept for a while only to spare osu! the same question.
 KEEP_RESULTS = 1800
 KEEP_PARTIAL = 60   # long enough to open the page of it
-RESULTS = {}        # {(scan, person's id): (until when, result)}
+RESULTS = {}        # {(scan, person's id as text): (until when, result)}
 RESULTS_LOCK = threading.Lock()
 SCANNING = threading.BoundedSemaphore(4)    # of the server's 8 threads: the pages need the rest
 SCAN_SECONDS = 25
@@ -178,7 +178,7 @@ def run_scan(mode, typed):
         for key in [k for k, (until, _) in RESULTS.items() if now > until]:
             del RESULTS[key]
         partial = result['truncated'] or result['unread']
-        RESULTS[mode, result['id']] = now + (KEEP_PARTIAL if partial else KEEP_RESULTS), result
+        RESULTS[mode, str(result['id'])] = now + (KEEP_PARTIAL if partial else KEEP_RESULTS), result
     return result
 
 
@@ -200,13 +200,21 @@ def start_scan():
     return jsonify(result=f"{mode}-{result['id']}")
 
 
+def kept(address):
+    """A result made a moment ago, or None."""
+    mode, _, uid = address.rpartition('-')
+    until, result = RESULTS.get((mode, uid), (0, None))
+    return result if time.monotonic() <= until else None
+
+
 @app.route('/results_view/<address>')
+@limiter.limit('10 per minute', exempt_when=lambda: kept(request.view_args['address']))
 def results_view(address):
     mode, _, uid = address.rpartition('-')
     if mode not in SCANS or not uid.isdecimal() or len(uid) > 11:     # an address from before results could be remade
         return render_template('results.html', expired=True), 404
-    until, result = RESULTS.get((mode, int(uid)), (0, None))
-    if not result or time.monotonic() > until:
+    result = kept(address)
+    if not result:
         try:
             result = run_scan(mode, int(uid))
         except NotFound:

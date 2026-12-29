@@ -189,6 +189,17 @@ class RunTests(RunCase):
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertNotEqual(self.published(), before)
 
+    def test_one_map_with_unreadable_authors_does_not_hold_back_every_update(self):
+        self.run_it()
+        host, other = [u.id for u in self.world.users.values() if u.visible][:2]
+        self.world.new_set(host, [('osu', [host, other])], 'ranked')
+        stamps = []
+        for _ in range(12):
+            self.world.advance(1)
+            self.run_it(fail=lambda q: 500 if q.kind in ('beatmaps', 'set') else None)
+            stamps.append(self.world.firebase.get('dev/v2/manifest')['updated'])
+        self.assertGreaterEqual(len(set(stamps[-6:])), 5, 'held back for hours, not for good')
+
     def test_restore_refuses_when_it_could_not_help(self):
         self.run_it()
         kept = self.state_file + '.old'

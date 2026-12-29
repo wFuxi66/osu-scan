@@ -22,7 +22,7 @@ def find_person(osu, published, who):
 
     Without a profile we still know the person, from the last update.
     """
-    typed = str(who)
+    typed, guessed = str(who), False
     if not typed.strip('.'):        # osu! would read it as a path, not as a name
         raise NotFound(typed)
     try:
@@ -36,11 +36,11 @@ def find_person(osu, published, who):
     except Unreadable as e:
         uid = who if isinstance(who, int) else published.id_of(typed)
         if uid is None and typed.isdecimal() and len(typed) < 12:
-            uid = int(typed)
+            uid, guessed = int(typed), True     # it can be someone's name as well
         name = published.person(uid)[1].get(uid) if uid else None
         if not name:
             raise
-        return uid, name, None, not isinstance(e, Busy)
+        return uid, name, None, guessed or not isinstance(e, Busy)
 
 
 def scan(osu, published, mode, who):
@@ -56,7 +56,7 @@ def scan(osu, published, mode, who):
     for listing in lists if profile else ():
         ours = {sid for sid, s in sets.items() if kind != 'hosted' or s[1] == (listing == 'loved')}
         new, gone, complete = changes(
-            osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'] - known['extra'].get(listing, 0))
+            osu, uid, listing, ours, profile[f'{listing}_beatmapset_count'], known['extra'].get(listing, 0))
         truncated |= not complete
         for sid in gone:
             del sets[sid]
@@ -67,13 +67,14 @@ def scan(osu, published, mode, who):
             'sets': len(sets) + unread, 'unread': unread, 'truncated': truncated}
 
 
-def changes(osu, uid, listing, ours, count):
+def changes(osu, uid, listing, ours, listed, extra=0):
     """What osu! lists beyond `ours` ({id: mapset}), what it no longer lists, and whether nothing
     new can be missing. Costs nothing while the count is the one we have.
 
     In a very long list, what left it is only found by the next update.
     """
-    theirs, new, offset = set(), {}, 0
+    # `extra` is what osu! counts and nobody can point to: known since the last update.
+    theirs, new, offset, count = set(), {}, 0, listed - extra
     if count == len(ours):
         return new, set(), True
     try:
@@ -83,7 +84,7 @@ def changes(osu, uid, listing, ours, count):
             new.update((s['id'], s) for s in page if s['id'] not in ours and s['status'] in COUNTED)
             if len(ours) + len(new) == count and not ours - theirs or len(page) < 100:
                 # A mapset can slip between two pages: only a list as long as the count shows who left.
-                return new, ours - theirs if len(theirs) >= count else set(), True
+                return new, ours - theirs if len(theirs) >= listed else set(), True
             if len(ours) + len(new) == count and count > len(theirs):
                 return new, set(), True         # newest first: the new ones explain the count
             offset += len(page)

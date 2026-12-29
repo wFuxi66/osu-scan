@@ -10,7 +10,7 @@ from .store import StoreError, Unreachable, read_file, read_manifest
 REFRESH_AFTER = 300     # seconds; the data itself changes once an hour
 RETRY_AFTER = 30
 PATIENCE = 8            # for one read: a visitor is waiting, on one of few threads
-QUIET = 10              # after a read without an answer nobody asks again for this long
+QUIET = 10              # after a read that hung nobody asks again for this long
 
 
 class Published:
@@ -46,10 +46,12 @@ class Published:
     def _ask(self, read, *args):
         if time.monotonic() < self.quiet_until:
             raise Unreachable('Firebase did not answer a moment ago')
+        began = time.monotonic()
         try:
             return read(self.store, *args, timeout=PATIENCE)
         except Unreachable:
-            self.quiet_until = time.monotonic() + QUIET
+            if time.monotonic() - began > 1:        # a quick error keeps nobody waiting
+                self.quiet_until = time.monotonic() + QUIET
             raise
 
     def _refresh(self):

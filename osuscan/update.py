@@ -52,6 +52,7 @@ class Update:
         self.now = int(time.time())
         self.failures = self.vanished = 0
         self.queue = dict.fromkeys(state['check'])      # a set that keeps its order
+        self.broken = set()     # mapsets osu! could not show in this run
         self.profiles = {}      # {person: the counts on the profile read in this run}
         self.doubts = {}        # {person: the mapsets that may explain a different count}
         self.explained = {}     # {person: the differences whose mapsets were compared in this run}
@@ -69,7 +70,7 @@ class Update:
         try:
             for step in steps:
                 self.attempt(step)
-            if self.osu.answers:
+            if self.osu.answers and self.state['pages'][-1][2] == self.now:     # the search too
                 self.state['done']['everything'] = self.now
         except GiveUp as e:
             print(f'Stopped early, the next run goes on from here: {e}', flush=True)
@@ -118,6 +119,7 @@ class Update:
                 except (Unreadable, NotFound):
                     raise GiveUp('osu! stopped answering, or the time is up') from None
                 self.failures = 0
+                self.osu.pauses = (0, 1)        # one part of osu! is broken: no more long waits for it
             return False
         if self.osu.answers > answers:      # a step that had nothing to read proves nothing
             self.failures = 0
@@ -153,9 +155,11 @@ class Update:
         self.queue[sid] = None
 
     def check(self):
-        for sid in list(self.queue):
+        for sid in [sid for sid in self.queue if sid not in self.broken]:
             if self.attempt(self.read_mapset, sid):
                 del self.queue[sid]
+            else:
+                self.broken.add(sid)
 
     def read_mapset(self, sid):
         """The mapset's own page has the last word on whether it counts, and for whom."""
@@ -450,6 +454,8 @@ class Update:
         self.compared, self.agreed = len(differences), sum(not d for d in differences.values())
         if differences:
             print(f'{self.agreed} of the {self.compared} profiles read agree with our counts.', flush=True)
+        if all(m.owners is not None for s in self.sets.values() for m in s['maps']):
+            self.state['done']['authors'] = self.now
         if not self.state['complete']:
             left = self.unread()
             self.state['complete'] = not any(left.values())
@@ -467,7 +473,7 @@ class Update:
             'chores': sum(self.daily(chore) for chore in ('totals', 'qualified', 'guild')),
             'difficulties without all authors': sum(m.owners is None for s in self.sets.values() for m in s['maps']),
             'maps to look at': few(len(self.queue)),
-            'nominators': sum(not self.people[uid]['listed'] for uid in self.state['nominators']),
+            'nominators': few(sum(not self.people[uid]['listed'] for uid in self.state['nominators'])),
             'profiles': few(sum(not p['read'] for p in people)),
             'names': few(sum(not p['named'] and not p['gone'] for p in people)),
         }

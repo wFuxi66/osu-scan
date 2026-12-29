@@ -88,6 +88,7 @@ class Osu:
     def __init__(self, per_minute, patience, queue=None):
         self.pacer = Pacer(per_minute, queue)
         self.patience = patience
+        self.pauses = (0, 1, 5, 15, 45)     # before each try of a read
         self.deadline = None        # a time.monotonic() no read may go past
         self.session = requests.Session()
         self.key = {'token': None, 'ends': 0.0}
@@ -104,7 +105,7 @@ class Osu:
     def _send(self, kind, weight, deadline, send):
         """One request with its waits and retries. Returns a response that is not an outage."""
         problem = 'no time left'
-        for pause in (0, 1, 5, 15, 45):
+        for pause in self.pauses:
             if time.monotonic() + pause > deadline:
                 break
             time.sleep(pause)
