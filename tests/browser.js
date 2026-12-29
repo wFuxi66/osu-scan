@@ -128,3 +128,9 @@ test('the names of maps are asked for again after a failure', async () => {
     assert.strictEqual(asked(), 2);
     assert.match(page.$('info').innerHTML, /Latest nomination together/);
 });
+
+test('of two hosts with one name, the most played is the one left out', async () => {
+    const page = await open(), [first, second] = page.run('hosts()').values();
+    page.run(`byName = null; got.mappers.name[places.mappers.get(${second})] = got.mappers.name[places.mappers.get(${first})]`);
+    assert.strictEqual(page.run('hosts()').values().next().value, first);
+});

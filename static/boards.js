@@ -279,9 +279,13 @@ function hosts() {
     if (byName || !got.mappers) return byName;
     const { id, name, figures } = got.mappers;
     const sum = (i, ...names) => names.reduce((n, f) => n + MODE_KEYS.reduce((a, m) => a + figures[f][m][i], 0), 0);
-    return byName = new Map(id.map((who, i) => [name[i], who, sum(i, 'rankedSets', 'lovedSets'), sum(i, 'ownPlays', 'ownLovedPlays')])
+    byName = new Map();
+    const played = id.map((who, i) => [name[i], who, sum(i, 'rankedSets', 'lovedSets'), sum(i, 'ownPlays', 'ownLovedPlays')])
         .filter(([called, who, sets]) => sets && !isGone(who, called) && !isUnread(who, called))
-        .sort((a, b) => b[3] - a[3]).map(([called, who]) => [called.toLowerCase(), who]));
+        .sort((a, b) => b[3] - a[3]);
+    // Two can share a name, when one of them is restricted or was renamed: the most played has it.
+    for (const [called, who] of played) if (!byName.has(called.toLowerCase())) byName.set(called.toLowerCase(), who);
+    return byName;
 }
 function listHosts() {
     if (!$('hosts').children.length && hosts()) $('hosts').innerHTML = [...byName.values()].map(id => `<option value="${nameOf(id)}">`).join('');
