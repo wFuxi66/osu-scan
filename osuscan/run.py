@@ -94,6 +94,9 @@ def update():
     work = Update(state, osu, save=lambda: states.save(state))
     work.run()
     state['quiet_until'] = int(time.time() + max(0, osu.pacer.held_until - time.monotonic()))
+    # Even if nothing gets published below: tomorrow it is too late.
+    if (folder := os.environ.get('HISTORY_FOLDER')) and (name := history.write(folder, state)):
+        output('history', name)
     states.save(state)
 
     minutes = (time.monotonic() - started) / 60
@@ -124,9 +127,6 @@ def update():
         wrong = True
     if not share(state, store, manifest, accept):
         return 1
-    if (folder := os.environ.get('HISTORY_FOLDER')) and (name := history.write(folder, state)):
-        states.save(state)
-        output('history', name)
     return 1 if stands_still(state, state['updated']) or wrong else 0
 
 

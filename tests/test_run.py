@@ -117,6 +117,14 @@ class RunTests(RunCase):
         self.assertEqual(last['plays'].keys() - {str(m.id) for s in kept['sets'].values() for m in s['maps']}, set())
         self.assertGreater(min(sum(last['plays'].values()), len(last['favs'])), 0)
 
+    def test_the_totals_of_a_day_are_kept_even_when_nothing_is_published(self):
+        self.run_it()
+        self.world.advance(24)
+        folder = os.path.join(os.path.dirname(self.state_file), 'history')
+        with mock.patch.dict(os.environ, {'HISTORY_FOLDER': folder}), mock.patch('osuscan.run.nonsense', return_value=['x']):
+            self.assertEqual(self.run_it(), 1)
+        self.assertEqual(len(os.listdir(folder)), 1)
+
     def test_old_files_go_away(self):
         for _ in range(6):
             self.assertEqual(self.run_it(), 0, self.log)

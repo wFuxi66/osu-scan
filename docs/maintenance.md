@@ -38,7 +38,8 @@ put its totals in `starts` and lower `COUNTED_SINCE` in `static/years.js`.
 After midnight UTC, the first update reads every map and writes all totals to one file (`osuscan/history.py`). The job
 `history` of the workflow adds it to the release `history-<month>` on GitHub, where it stays for good. It is about
 1.6 MB a day. The file also says when the first and the last map were read. Plays made between two days are the
-difference between their files. If the job fails, the file is in the artifacts of that run for 90 days.
+difference between their files. If the job fails, the file is in the artifacts of that
+run for 90 days, and the daily backup of the state has the same totals for 30.
 
 ## Checking the layout
 

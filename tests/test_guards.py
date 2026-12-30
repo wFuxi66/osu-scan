@@ -11,7 +11,7 @@ from unittest import mock
 import truth
 from helpers import Site, reveal, small
 from osuscan import guild, state, store
-from osuscan.osu import Osu
+from osuscan.osu import Osu, Unreadable
 from osuscan.rules import Map, nomination_modes, record
 from osuscan.update import GiveUp, Update
 
@@ -125,6 +125,20 @@ class UpdateTests(unittest.TestCase):
                 before = len(asked)
                 work.read_pages()
                 self.assertEqual(len(asked) - before, 1 if hour % 24 else 1240, hour)
+
+    def test_a_dead_search_leaves_time_for_the_other_reads(self):
+        pages = [[str(n), ['', n], 1_800_000_000, 0] for n in range(1240)]
+        pages[7][2] = 1_700_000_000         # broken for long: it must not come first
+        work, asked = Update({**state.new(), 'pages': pages}, mock.Mock(answers=0)), []
+        work.now = 1_800_057_900
+
+        def read(page, *_):
+            asked.append(page)
+            raise Unreadable('down')
+        with mock.patch.object(work, 'read_page', read):
+            work.read_pages()
+        self.assertEqual(len(asked), 5)
+        self.assertNotIn(pages[7], asked)
 
     def test_a_map_that_ranks_between_two_profile_reads_is_not_a_difference_for_days(self):
         host = max((u for u in self.world.users.values() if u.visible), key=lambda u: u.subs).id

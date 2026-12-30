@@ -57,8 +57,9 @@ class YearTests(unittest.TestCase):
         self.assertNotIn('::warning::2027', site.log)
         plays = lambda s: {m.id: m.plays for b in s['sets'].values() for m in b['maps']}
         now, start = site.state(), site.state()['starts']
-        self.assertTrue(all(now['updated'] == page[2] for page in now['pages']), 'read before they are written down')
-        old = {sid: b for sid, b in now['sets'].items() if b['ranked'] < '2027'}
+        self.assertTrue(all(now['updated'] <= page[2] for page in now['pages']), 'read before they are written down')
+        old = {sid: b for sid, b in now['sets'].items() if b['ranked'] < '2027' and b['status'] in ('ranked', 'approved', 'loved')}
+        self.assertLess(len(old), len(now['sets']), 'some are qualified, and theirs belong to 2027')
         self.assertEqual(start[2027], {'plays': plays({'sets': old}), 'favs': {sid: b['favs'] for sid, b in old.items()}})
         site.wait(8 * 24, every=24)
         world.advance(24)
@@ -77,7 +78,9 @@ class YearTests(unittest.TestCase):
         world.sleep(midnight + 1800 - world.now.timestamp())
         site.update(fail=broken)
         self.assertLess(day(), midnight)
-        site.update(hours=7, fail=broken)
+        site.update(hours=8, fail=broken)
+        self.assertLess(day(), midnight, 'a late read is better than an old one')
+        site.update(hours=14, fail=broken)
         self.assertEqual(day(), midnight)
         self.assertIn('::warning::The totals of today are older', site.log)
 

@@ -9,7 +9,7 @@ const BOARDS = {
         notes: ['A difficulty made by several mappers counts its full plays for each of them.',
             'Ranked, approved and loved maps count, also the ones taken down for copyright. Qualified ones wait until they rank.',
             'osu! shows no total like this one, so it is our own sum.',
-            'Plays on busy maps are read again every day, on every other map within a week.'],
+            'Plays are read again once a day, soon after midnight UTC.'],
     },
     sets: {
         tab: 'Most ranked sets', unit: 'mapsets', on: ['scope', 'mode', 'loved', 'leaveOut'], files: ['mappers'], opens: 'own',
@@ -24,7 +24,7 @@ const BOARDS = {
         desc: 'Favourites on the ranked and loved sets they hosted.',
         notes: ['People favourite a set, not a difficulty, so only the host gets them.',
             'osu! shows no total like this one, so it is our own sum.',
-            'Favourites on busy sets are read again every day, on every other set within a week.'],
+            'Favourites are read again once a day, soon after midnight UTC.'],
     },
     subs: {
         tab: 'Most subscribed', unit: 'subscribers', on: [], files: ['mappers'],

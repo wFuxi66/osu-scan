@@ -27,8 +27,8 @@ def new():
         'sets': {},             # {id: rules.record(...)}, plus 'hidden' (see update.read_page)
         'people': {},           # {id: person()}
         # The search in slices of 50, oldest maps first: [cursor it starts from, the last
-        # [ranked date, id] before it, when it was read].
-        'pages': [[None, ['', 0], 0]],
+        # [ranked date, id] before it, when it was read, 0 (the version before 2026-12-31 needs one)].
+        'pages': [[None, ['', 0], 0, 0]],
         'check': [],            # mapsets to read one by one: something about them changed
         'events': [],           # ids of the newest osu! events already handled
         'nominators': [],       # everyone Mapper's Guild ever named
