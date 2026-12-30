@@ -14,7 +14,7 @@ from .store import StoreError, connect, nonsense, publish, read_file, read_manif
 from .update import Update
 
 PATIENCE = 120              # seconds for one read, waits included
-UPDATE_MINUTES = 40         # an update takes about one; this is after a long silence
+UPDATE_MINUTES = 55         # an update takes about one, the first of a day half an hour, more after a long silence
 FIRST_READ_MINUTES = 300    # GitHub stops a job after 360
 COPY_EVERY = 20 * 3600      # how often the state itself is published, as its own backup
 SILENT_TOO_LONG = 6 * 3600  # an outage this long, or a refused key, is worth an e-mail from GitHub
