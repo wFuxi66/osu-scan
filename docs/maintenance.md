@@ -41,6 +41,10 @@ After midnight UTC, the first update reads every map and writes all totals to on
 difference between their files. If the job fails, the file is in the artifacts of that
 run for 90 days, and the daily backup of the state has the same totals for 30.
 
+Once a day, `check_history.yml` fails, and GitHub sends an e-mail, when yesterday's file is missing. When osu! puts a new
+dump on data.ppy.sh, it also compares it with our file of that day (`osuscan/check.py`) and keeps osu!'s totals beside
+ours as `official-<day>.json.gz`.
+
 ## Checking the layout
 
 After changing a page, `node tests/layout.js http://127.0.0.1:5000` opens every page at ten screen sizes

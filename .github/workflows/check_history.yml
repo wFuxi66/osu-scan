@@ -1,0 +1,43 @@
+name: Check the history
+
+# Once a day: is yesterday's file there, and does it match osu!'s own dump when there is one? A failure sends an e-mail.
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'The day whose file must be there, such as 2026-12-30 (yesterday if empty)'
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DAY: ${{ inputs.day }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+      - run: pip install -r requirements.txt
+
+      - name: Is the last day there
+        run: |
+          day=${DAY:-$(date -u -d yesterday +%F)}
+          if ! gh release view "history-${day:0:7}" --json assets --jq '.assets[].name' | grep -qx "totals-$day.json.gz"; then
+            echo "::error::There is no file with the totals of $day. Look at the last runs of Update."
+            exit 1
+          fi
+          echo "The totals of $day are there."
+
+      - name: Compare with the newest dump of osu!
+        if: always()
+        run: python -m osuscan.check

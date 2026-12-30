@@ -22,7 +22,7 @@ class OnePlaceTests(unittest.TestCase):
                          'ask osu! through osuscan/osu.py: it keeps the limit and tells an error from an answer')
 
     def test_nothing_else_opens_a_connection(self):
-        self.assertEqual(files_with(r'^\s*(import|from) (requests|urllib|http)\b'), {'osu.py', 'store.py', 'guild.py'})
+        self.assertEqual(files_with(r'^\s*(import|from) (requests|urllib|http)\b'), {'osu.py', 'store.py', 'guild.py', 'check.py'})
 
     def test_which_status_counts_is_said_in_one_file(self):
         self.assertEqual(files_with(r"'(approved|graveyard)'"), {'rules.py'},
