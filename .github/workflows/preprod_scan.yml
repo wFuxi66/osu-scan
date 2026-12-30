@@ -38,10 +38,12 @@ jobs:
 
     outputs:
       mirrored: ${{ steps.update.outputs.mirrored }}
+      history: ${{ steps.update.outputs.history }}
 
     env:
       PYTHONUNBUFFERED: "1"
       MIRROR_FOLDER: ${{ github.ref_name == 'main' && 'mirror' || '' }}
+      HISTORY_FOLDER: history
       OSU_CLIENT_ID: ${{ secrets.OSU_CLIENT_ID }}
       OSU_CLIENT_SECRET: ${{ secrets.OSU_CLIENT_SECRET }}
       FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
@@ -101,6 +103,15 @@ jobs:
           path: state.json.gz
           retention-days: 30
 
+      # The totals of the day. The job `history` keeps them for good, this copy is there if it fails.
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.update.outputs.history != ''
+        with:
+          name: history
+          path: history
+          retention-days: 90
+          if-no-files-found: error
+
       - uses: actions/upload-pages-artifact@v4
         if: always() && steps.update.outputs.mirrored == 'yes'
         with:
@@ -119,6 +130,40 @@ jobs:
     environment: github-pages
     steps:
       - uses: actions/deploy-pages@v4
+
+  # One release a month, one file a day. A day that is already there is never replaced.
+  history:
+    needs: update
+    if: always() && needs.update.outputs.history != '' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: history
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FILE: ${{ needs.update.outputs.history }}
+        run: |
+          month=${FILE:7:7}
+          tag=history-$month
+          for try in 1 2 3 4 5; do
+            gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --latest=false --title "Totals of $month" \
+              --notes "Every map's total plays and every mapset's favourites, once a day after midnight UTC. Data from osu!." || true
+            # Fails when the file is there already, which is as good.
+            gh release upload "$tag" "$FILE" || true
+            rm -rf kept
+            if gh release download "$tag" -p "$FILE" -D kept && gzip -t "kept/$FILE"; then
+              cmp "$FILE" "kept/$FILE" || echo "::warning::$FILE was there already and stays as it was."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::$FILE could not be kept. It is in the artifacts of this run for 90 days."
+          exit 1
 
   # Whatever happened above, or one bad update would be the last one.
   next:

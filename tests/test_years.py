@@ -51,15 +51,15 @@ class YearTests(unittest.TestCase):
     def test_the_first_update_of_a_year_writes_down_how_the_last_one_ended(self):
         world = small()                     # it is 28 December 2026 there
         site = Site(world)
-        last = None
         while time.gmtime(site.state()['updated']).tm_year == 2026:
-            last = site.state()
-            site.update(hours=12)
+            site.update(hours=5)
         self.assertIn('2027 starts from totals', site.log)
         self.assertNotIn('::warning::2027', site.log)
         plays = lambda s: {m.id: m.plays for b in s['sets'].values() for m in b['maps']}
-        start = site.state()['starts']
-        self.assertEqual(start[2027], {'plays': plays(last), 'favs': {sid: b['favs'] for sid, b in last['sets'].items()}})
+        now, start = site.state(), site.state()['starts']
+        self.assertTrue(all(now['updated'] == page[2] for page in now['pages']), 'read before they are written down')
+        old = {sid: b for sid, b in now['sets'].items() if b['ranked'] < '2027'}
+        self.assertEqual(start[2027], {'plays': plays({'sets': old}), 'favs': {sid: b['favs'] for sid, b in old.items()}})
         site.wait(8 * 24, every=24)
         world.advance(24)
         site.update()
@@ -67,6 +67,19 @@ class YearTests(unittest.TestCase):
         gained = sum(sum(modes) for _, _, modes, _ in site.files()['year/2027']['plays'])
         self.assertGreater(gained, 0)
         self.assertLess(gained, sum(plays(site.state()).values()) / 2)
+
+    def test_a_new_day_waits_for_every_page_but_not_for_ever(self):
+        world = small()
+        site = Site(world)
+        day = lambda: site.state()['done'].get('day', 0)
+        midnight = site.state()['updated'] // 86400 * 86400 + 86400
+        broken = lambda q: 500 if q.kind == 'search' else None
+        world.sleep(midnight + 1800 - world.now.timestamp())
+        site.update(fail=broken)
+        self.assertLess(day(), midnight)
+        site.update(hours=7, fail=broken)
+        self.assertEqual(day(), midnight)
+        self.assertIn('::warning::The totals of today are older', site.log)
 
     def test_a_missed_start_is_taken_late_and_says_so_and_a_second_run_leaves_it(self):
         world = small()

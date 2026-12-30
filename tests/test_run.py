@@ -99,6 +99,24 @@ class RunTests(RunCase):
         self.assertEqual(state.load()['starts'][2027], start)
         self.assertIn('[2026, 2027]', self.log)
 
+    def test_the_totals_of_every_day_are_written_once(self):
+        folder = os.path.join(os.path.dirname(self.state_file), 'history')
+        with mock.patch.dict(os.environ, {'HISTORY_FOLDER': folder}):
+            for _ in range(2):
+                self.assertEqual(self.run_it(), 0, self.log)
+            for _ in range(5):
+                self.world.advance(12)
+                self.assertEqual(self.run_it(), 0, self.log)
+        names = sorted(os.listdir(folder))
+        self.assertIn(len(names), (2, 3, 4))
+        self.assertEqual(len({name[7:17] for name in names}), len(names))
+        with gzip.open(os.path.join(folder, names[-1]), 'rt') as f:
+            last = json.load(f)
+        self.assertEqual(last['day'], names[-1][7:17])
+        kept = state.load()
+        self.assertEqual(last['plays'].keys() - {str(m.id) for s in kept['sets'].values() for m in s['maps']}, set())
+        self.assertGreater(min(sum(last['plays'].values()), len(last['favs'])), 0)
+
     def test_old_files_go_away(self):
         for _ in range(6):
             self.assertEqual(self.run_it(), 0, self.log)

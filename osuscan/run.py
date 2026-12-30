@@ -7,7 +7,7 @@ import time
 
 from dotenv import load_dotenv
 
-from . import boards, mirror, seed
+from . import boards, history, mirror, seed
 from . import state as states
 from .osu import UPDATE_PER_MINUTE, Osu, Unreadable
 from .store import StoreError, connect, nonsense, publish, read_file, read_manifest
@@ -124,6 +124,9 @@ def update():
         wrong = True
     if not share(state, store, manifest, accept):
         return 1
+    if (folder := os.environ.get('HISTORY_FOLDER')) and (name := history.write(folder, state)):
+        states.save(state)
+        output('history', name)
     return 1 if stands_still(state, state['updated']) or wrong else 0
 
 

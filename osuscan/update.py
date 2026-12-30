@@ -7,6 +7,7 @@ import time
 from calendar import timegm
 
 from . import guild
+from .history import totals
 from .holdings import holdings
 from .osu import IDS_PER_CALL, NotFound, Unreadable
 from .rules import BOARDS, COUNTED, NOMINATED, owners_of, record, tells_name
@@ -14,7 +15,6 @@ from .state import person
 
 DAY = 86400
 # How old a figure may get, in days, a little under what was promised so that a late run fits.
-PAGES_EVERY = 6.8           # plays and favourites of every map
 TOP_PROFILES_EVERY = 1.95   # subscribers of the most followed
 PROFILES_EVERY = 29.5       # everyone else's, and whether a hidden account came back
 NAMES_EVERY = 6.8
@@ -23,7 +23,7 @@ HIDDEN_EVERY = 29.5         # maps taken down: still ranked, but no search shows
 
 TOP_PROFILES = 1000
 MIXED_PER_RUN = 2           # until all sets of several modes were read once, which takes weeks
-BUSY_PAGES_PER_DAY = 120    # the pages whose plays move most, read every day
+DAY_WAITS = 6 * 3600        # how long a new day waits for pages osu! could not show
 MISSING_TOLERATED = 25      # maps osu! counts and we lack before a first read is not trusted
 MISSING_PER_PAGE = 10       # more than this gone from one page is a broken search, unless their own pages explain it
 FAILURES_TOLERATED = 5      # in a row, before the run stops asking
@@ -64,7 +64,6 @@ class Update:
 
     def run(self):
         """Every step, or as many as osu! and the clock allow. What was read is kept either way."""
-        self.start_year()
         steps = [self.read_guild, self.read_events, self.recheck_hidden, self.check,
                  self.read_pages, self.read_qualified, self.compare_totals, self.read_authors,
                  self.read_nominators, self.find_gaps, self.check, self.read_authors, self.meet_people,
@@ -76,20 +75,31 @@ class Update:
                 self.state['done']['everything'] = self.now
         except GiveUp as e:
             print(f'Stopped early, the next run goes on from here: {e}', flush=True)
+        self.new_day()
         self.settle()
         self.state['updated'] = self.now
         self.save()
 
-    def start_year(self):
-        """Before the first read of a new year: write down every figure the last one ended with."""
-        year = time.gmtime(self.now).tm_year
+    def midnight(self):
+        return self.now - self.now % DAY
+
+    def new_day(self):
+        """Once every map was read since midnight UTC: the totals of the day are known, and those a year starts from."""
+        late = sum(p[2] < self.midnight() for p in self.state['pages'])
         # An unfinished first read would take what it finds next for new plays.
-        if self.state['complete'] and year not in self.state['starts']:
+        if not self.state['complete'] or late and self.now - self.midnight() < DAY_WAITS:
+            return
+        year = time.gmtime(self.now).tm_year
+        if year not in self.state['starts']:
             # Late is better than never: without it, the year before would go on growing.
-            off = abs(self.state['updated'] - timegm((year, 1, 1, 0, 0, 0))) / DAY
+            off = (self.now - timegm((year, 1, 1, 0, 0, 0))) / DAY
             print(f"{'::warning::' if off > 2 else ''}{year} starts from totals read {off:.1f} days from 1 January.", flush=True)
-            self.state['starts'][year] = {'plays': {m.id: m.plays for s in self.sets.values() for m in s['maps']},
-                                          'favs': {sid: s['favs'] for sid, s in self.sets.items()}}
+            # What ranked since then brings all of its plays to the new year.
+            self.state['starts'][year] = totals({sid: s for sid, s in self.sets.items() if s['ranked'] < str(year)})
+        if self.state['done'].get('day', 0) < self.midnight():
+            self.state['done']['day'] = self.midnight()
+            if late:
+                print(f'::warning::The totals of today are older for {late} pages of maps.', flush=True)
 
     def save(self):
         self.state['check'] = list(self.queue)
@@ -203,11 +213,8 @@ class Update:
 
     def read_pages(self):
         pages = self.state['pages']
-        picked = self.due(pages, lambda p: p[2], PAGES_EVERY)
-        chosen = {id(p) for p in picked}
-        others = [p for p in pages if id(p) not in chosen and self.now - p[2] > 0.95 * DAY]
-        busy = round(BUSY_PAGES_PER_DAY * min(1, (self.now - self.state['updated']) / DAY))
-        picked += sorted(others, key=lambda p: -p[3])[:busy]
+        # All of them in the first run of a day: half an hour, so that a day's totals are of one moment.
+        picked = sorted((p for p in pages if p[2] < self.midnight()), key=lambda p: p[2])
         if pages[-1] not in picked:
             picked.append(pages[-1])        # new maps land at the end
         shown = sorted((s['ranked'], sid) for sid, s in self.sets.items()
@@ -238,15 +245,8 @@ class Update:
                     self.look_at(sid)
             raise Unreadable(f'map pages: {len(missing)} maps are missing from one page')
 
-        gained = 0
-        days = (self.now - page[2]) / DAY
         for sid, answered in found.items():
             known = self.sets.get(sid)
-            if known and page[2]:
-                gained += max(0, (answered.get('play_count') or 0) - known['plays']) / max(days, .01)
-            else:
-                age = self.now - timegm(time.strptime(answered['ranked_date'][:10], '%Y-%m-%d'))
-                gained += (answered.get('play_count') or 0) / max(1, age / DAY)
             if known and known['status'] != answered['status']:
                 self.look_at(sid)
             self.sets[sid] = record(answered, known or self.seed['sets'].get(sid))
@@ -254,11 +254,10 @@ class Update:
             self.sets[sid]['hidden'] = 0
             self.look_at(sid)
 
-        weight = min(1, days)
-        page[2:] = [self.now, round(weight * gained + (1 - weight) * page[3], 1)]
+        page[2:] = [self.now]
         if reached and (ends is None or reached < ends):
             # The end of the search moved on, or more maps than fit now stand in this slice.
-            rest = [answer['cursor_string'], reached, 0, 0]
+            rest = [answer['cursor_string'], reached, 0]
             pages.insert(index + 1, rest)
             picked.append(rest)
 

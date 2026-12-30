@@ -112,24 +112,19 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('its list stays as it was', self.site.log)
             self.assertEqual(self.site.state()['nominators'], before)
 
-    def test_the_busiest_pages_are_read_every_day(self):
-        pages = [[str(n), ['', n], 0, 10_000_000 / (n + 1)] for n in range(1240)]     # a few huge ones
-        work = Update({**state.new(), 'pages': pages}, mock.Mock(answers=0))
-        start = work.now
-        for page in pages:
-            page[2] = start
-        oldest = 0
-        for hour in range(1, 24 * 12):
-            work.now = start + hour * 3600
-            work.state['updated'] = work.now - 3600
-            oldest = max(oldest, *(work.now - p[2] for p in pages[:100])) if hour > 48 else 0
+    def test_every_page_is_read_once_a_day_right_after_midnight(self):
+        pages = [[str(n), ['', n], 1_800_000_000] for n in range(1240)]
+        work, asked = Update({**state.new(), 'pages': pages}, mock.Mock(answers=0)), []
 
-            def read(page, *_):
-                page[2] = work.now
-            with mock.patch.object(work, 'read_page', read):
+        def read(page, *_):
+            asked.append(page)
+            page[2] = work.now
+        with mock.patch.object(work, 'read_page', read):
+            for hour in range(48):
+                work.now = 1_800_057_600 + 300 + hour * 3600        # midnight, 16 January 2027
+                before = len(asked)
                 work.read_pages()
-        self.assertLess(oldest / 86400, 1.3)
-        self.assertLess(max(work.now - p[2] for p in pages) / 86400, 7)
+                self.assertEqual(len(asked) - before, 1 if hour % 24 else 1240, hour)
 
     def test_a_map_that_ranks_between_two_profile_reads_is_not_a_difference_for_days(self):
         host = max((u for u in self.world.users.values() if u.visible), key=lambda u: u.subs).id

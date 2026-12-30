@@ -42,7 +42,7 @@ class MonthTests(unittest.TestCase):
 
         # Promised ages, in hours, with room for the runs that did not happen.
         late, now = 12 * 3600, site.state()['updated']
-        self.assertLess(max(now - page[2] for page in site.state()['pages']), 7 * 86400 + late)
+        self.assertLess(max(now - page[2] for page in site.state()['pages']), 86400 + late)
         self.assertLess(max(now - p['named'] for p in site.state()['people'].values() if not p['gone']), 7 * 86400 + late)
         self.assertLess(max(now - p['read'] for p in site.state()['people'].values()), 30 * 86400 + late)
 
@@ -51,6 +51,10 @@ class MonthTests(unittest.TestCase):
         self.assertEqual(self.wrong(site), [])
 
     def wrong(self, site):
+        for uid, p in site.state()['people'].items():       # a deleted account keeps the name it was known by
+            user = site.world.users.get(uid)
+            if user and user.deleted and site.world.names.get(p['name'].lower()) == uid:
+                user.name = p['name']
         return truth.differences(truth.figures(truth.boards(site.world)), truth.figures_of_files(site.files()))
 
 

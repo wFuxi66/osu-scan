@@ -13,7 +13,7 @@ runs, so it is only there to restart the chain.
 | Read | How often |
 |---|---|
 | New, changed and removed maps | every update |
-| Plays and favourites | busiest maps daily, the rest weekly |
+| Plays and favourites | daily, after midnight UTC |
 | Subscribers | top 1,000 every 2 days, the rest monthly |
 | Names | weekly |
 | Full nomination lists, maps taken down | monthly |
@@ -25,13 +25,20 @@ cause is gone but nothing was published for several days: by then ordinary growt
 
 ## Plays and favourites of a year
 
-osu! only gives today's totals. The first update of a year writes them all down in the state (`starts`), and a year's
-figures are the difference between two of those. **A lost start cannot be read again.** `restore` keeps the ones the
+osu! only gives today's totals. The first update of a year reads every map, then writes them all down in the state
+(`starts`), and a year's figures are the difference between two of those. **A lost start cannot be read again.** `restore` keeps the ones the
 published state has; its log lists the years it knows. Raising `VERSION` in `osuscan/state.py` would drop them.
 
 The start of 2026 is `osuscan/2026.json.gz`, made from two public lists (see `osuscan/seed.py`) and put back at every
 update, so changing the file changes the site. To add an earlier year,
 put its totals in `starts` and lower `COUNTED_SINCE` in `static/years.js`.
+
+## The totals of every day
+
+After midnight UTC, the first update reads every map and writes all totals to one file (`osuscan/history.py`). The job
+`history` of the workflow adds it to the release `history-<month>` on GitHub, where it stays for good. It is about
+1.6 MB a day. The file also says when the first and the last map were read. Plays made between two days are the
+difference between their files. If the job fails, the file is in the artifacts of that run for 90 days.
 
 ## Checking the layout
 

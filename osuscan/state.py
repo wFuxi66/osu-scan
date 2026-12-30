@@ -27,12 +27,12 @@ def new():
         'sets': {},             # {id: rules.record(...)}, plus 'hidden' (see update.read_page)
         'people': {},           # {id: person()}
         # The search in slices of 50, oldest maps first: [cursor it starts from, the last
-        # [ranked date, id] before it, when it was read, plays a day it gained].
-        'pages': [[None, ['', 0], 0, 0]],
+        # [ranked date, id] before it, when it was read].
+        'pages': [[None, ['', 0], 0]],
         'check': [],            # mapsets to read one by one: something about them changed
         'events': [],           # ids of the newest osu! events already handled
         'nominators': [],       # everyone Mapper's Guild ever named
-        # {year: {'plays': {difficulty: n}, 'favs': {mapset: n}}} as they were when that year began.
+        # {year: {'plays': {difficulty: n}, 'favs': {mapset: n}}} as they were when that year began, see update.new_day.
         # osu! only gives today's figures, so what a year added is one of these taken from the next.
         'starts': {},
         'done': {},             # when each daily or monthly chore was last finished
