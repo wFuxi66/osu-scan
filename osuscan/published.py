@@ -64,7 +64,7 @@ class Published:
             return
         # The files most visits need are here before anyone is told about them.
         first = self.manifest is None
-        for name in () if first else ('home', 'top', 'mappers', 'nominators', 'art', f'year/{featured_year()}'):
+        for name in () if first else ('home', 'top', 'mappers', 'nominators', f'year/{featured_year()}'):
             if (name, self.manifest['files'].get(name)) in self.files:
                 self._read(manifest, name)
         self.manifest = manifest
@@ -116,10 +116,10 @@ class Published:
     # ---- What the server itself looks up ----
 
     def person(self, uid):
-        """(their mapsets by kind and what osu! counts beyond them, {id: name}) from the last update."""
+        """(their mapsets by kind and what osu! counts beyond them, {id: name}, {set id: [title, artist]}) from the last update."""
         file = self._shard('people', uid)
         lists = file['people'].get(str(uid)) or {'hosted': [], 'guest': [], 'nominated': [], 'extra': {}}
-        return lists, {int(i): name for i, name in file['names'].items()}
+        return lists, *({int(i): name for i, name in file.get(kind, {}).items()} for kind in ('names', 'titles'))
 
     def id_of(self, name):
         return self._shard('ids', name.lower()).get(name.lower())

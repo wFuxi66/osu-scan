@@ -10,6 +10,7 @@ from helpers import Site, reveal, small
 from osuscan import published as published_module
 from osuscan.osu import SITE_PER_MINUTE, NotFound, Osu, Unreadable
 from osuscan.published import Published
+from osuscan.rules import COUNTED, NOMINATED
 from osuscan import scan as scan_module
 from osuscan.scan import MOST_SINGLE_READS, SCANS, scan
 from osuscan.store import Firebase, StoreError, publish, read_manifest
@@ -26,7 +27,8 @@ class Case(unittest.TestCase):
         site = Site(world)
         hide()
         site.wait(24 * 30, every=24)       # the hidden ones are known by now
-        cls.files, cls.updated = site.files(), site.state()['updated']
+        cls.files, cls.kept = site.files(), site.state()
+        cls.updated = cls.kept['updated']
 
     def setUp(self):
         self.world = small()                # the same world again, as it is at that moment
@@ -106,10 +108,10 @@ class ScanTests(Case):
         real = self.published.person
 
         def one_more(uid):
-            lists, names = real(uid)
+            lists, *more = real(uid)
             gone = next(s for s in lists['hosted'] if not s[1])
             lists['hosted'].remove(gone)
-            return {**lists, 'extra': {'ranked': 1}}, names
+            return {**lists, 'extra': {'ranked': 1}}, *more
         with mock.patch.object(self.published, 'person', one_more):
             self.assertFalse(self.scan('gd', user.name)['truncated'])
         self.assertEqual(self.asked, 1 + 1)     # the token
@@ -204,15 +206,28 @@ class ScanTests(Case):
         self.assertEqual(self.scan('gd', str(other.id))['id'], named.id)
         self.assertEqual(self.scan('gd', other.id)['id'], other.id, 'an address of a result holds an id')
 
-    def test_pictures_that_cannot_be_read_do_not_hide_the_result(self):
-        user, tries = max(self.visible(), key=lambda u: len(self.world.hosted[u.id])), []
-        self.world.fail(lambda q: tries.append(q) or 503 if '/art/' in q.path else None)
-        bare = self.scan('gd', user.name)['rows']
-        self.world.fail(None)
-        whole = self.scan('gd', user.name)['rows']
-        self.assertTrue(any(r['art'] for r in whole))
-        self.assertEqual(bare, [{**r, 'art': None} for r in whole])
-        self.assertEqual(len(tries), 1, 'not one request for each row')
+    def test_the_picture_is_the_most_played_set_they_share(self):
+        sets, chosen = self.kept['sets'], 0
+        for user in self.visible():
+            for mode in SCANS:
+                for row in self.scan(mode, user.name)['rows']:
+                    host, other = (user.id, row['id']) if mode in ('gd', 'nominators') else (row['id'], user.id)
+                    shared = [sid for sid, s in sets.items() if s['host'] == host and s['title'] and (
+                        other in s['noms'] and s['status'] in NOMINATED if mode in ('nominators', 'bn') else
+                        s['status'] in COUNTED and any(m.counted and other in m.makers for m in s['maps']))]
+                    best = max(shared, key=lambda sid: (sets[sid]['plays'], sid))
+                    self.assertEqual(row['art'], [best, sets[best]['title'], sets[best]['artist']], (mode, user.id, row['id']))
+                    chosen += len(shared) > 1
+        self.assertGreater(chosen, 20)
+
+    def test_the_picture_of_a_set_that_left_or_just_came(self):
+        titles = {1: ['One', 'A'], 2: ['Two', 'B']}
+        sets = [[1, 0, '2020-01-01', 7], [2, 0, '2021-01-01', 7]]
+        art = lambda sets, best: scan_module.count(sets, 'host', {}, best, titles)[0]['art']
+        self.assertEqual(art(sets, {'7': 1}), [1, 'One', 'A'])
+        self.assertEqual(art(sets, {'7': 5}), [2], 'the best one left: no title, so nothing calls it the most played')
+        self.assertEqual(art(sets, {}), [2], 'files from before `best` existed')
+        self.assertEqual(art(sets[:1], {}), [1, 'One', 'A'], 'the only one they share')
 
     def test_our_data_missing_is_never_an_empty_result(self):
         self.world.fail(lambda q: 503 if '/people/' in q.path else None)

@@ -2,13 +2,13 @@
 {% from "_scene.html" import scene %}
 {% set page = 'scan' %}
 {% set scripts = ['people.js', 'stage.js', 'results.js'] %}
-{# scan: (headline, what a row counts, which mapsets were read). Loved sets are not nominated. #}
-{% set headline, unit, kinds = {
-'gd': ('Who guest-mapped for', 'mapsets', 'ranked, qualified and loved'),
-'gd_hosts': ('Whose sets were guest-mapped by', 'mapsets', 'ranked, qualified and loved'),
-'nominators': ('Who nominated', 'nominations', 'ranked and qualified'),
-'bn': ('Most nominated by', 'mapsets', 'ranked and qualified'),
-}[result.mode] if result else ('', '', '') %}
+{# scan: (headline, what a row counts, which mapsets were read, what the picture is). Loved sets are not nominated. #}
+{% set headline, unit, kinds, map = {
+'gd': ('Who guest-mapped for', 'mapsets', 'ranked, qualified and loved', 'Most played set together'),
+'gd_hosts': ('Whose sets were guest-mapped by', 'mapsets', 'ranked, qualified and loved', 'Most played set together'),
+'nominators': ('Who nominated', 'nominations', 'ranked and qualified', 'Most played set nominated'),
+'bn': ('Most nominated by', 'mapsets', 'ranked and qualified', 'Most played set nominated'),
+}[result.mode] if result else ('', '', '', '') %}
 
 {% set star = result.rows|first if result else none %}
 {% block title %}{% if expired %}Results expired{% elif unreadable %}Not readable right now{% else %}{{ headline }} {{ result.name }}{% endif %} — osu!scan{% endblock %}
@@ -43,5 +43,5 @@
 {% endcall %}
 {% endblock %}
 
-{% block data %}{{ ({'rows': [], 'empty': ''} if not result else {'rows': result.rows, 'unit': unit, 'loved': result.mode in ('gd', 'gd_hosts'),
+{% block data %}{{ ({'rows': [], 'empty': ''} if not result else {'rows': result.rows, 'unit': unit, 'map': map, 'loved': result.mode in ('gd', 'gd_hosts'),
     'empty': 'Nothing to rank yet for ' ~ result.name ~ '.'})|tojson }}{% endblock %}

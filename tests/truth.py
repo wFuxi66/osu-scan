@@ -175,7 +175,9 @@ def figures_of_files(files):
     """The same from what the hourly update publishes."""
     m, n = files['mappers'], files['nominators']
     at = lambda i, name: +Counter({mode: column[i] for mode, column in m['figures'][name].items()})
-    out = {'names': dict(zip(m['id'], m['name'])), 'subs': dict(zip(m['id'], m['subs'])), 'art': files['art'],
+    named = {sid: [sid, *name] for file, part in files.items() if file.startswith('titles/') for sid, *name in part}
+    out = {'names': dict(zip(m['id'], m['name'])), 'subs': dict(zip(m['id'], m['subs'])),
+           'art': {uid: named[sid] for uid, sid in zip(m['id'], m['cover']) if sid},
            'mappers': {uid: {f: at(i, f) for f in ('ownPlays', 'ownLovedPlays', 'guestPlays', 'guestLovedPlays', 'favs', 'lovedFavs')}
                        for i, uid in enumerate(m['id'])},
            'profiles': {uid: {f: (sum(at(i, f).values()) + m['extra'][f].get(i, 0), at(i, f)) for f in ('rankedSets', 'lovedSets', 'guestSets')}

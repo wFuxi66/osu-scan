@@ -306,10 +306,10 @@ class Tally:
 
     def people_files(self):
         """Per person, the mapsets behind the four scans of the home page (see scan.py)."""
-        people = {}
+        people, best = {}, {}       # best: {(person, scan, other person): (plays, their most played set together)}
 
         def lists(uid):
-            return people.setdefault(uid, {'hosted': [], 'guest': [], 'nominated': [],
+            return people.setdefault(uid, {'hosted': [], 'guest': [], 'nominated': [], 'best': {},
                                            'extra': self.people.get(uid, {}).get('extra', {})})
 
         for sid, s in self.sets.items():
@@ -321,14 +321,23 @@ class Tally:
                 lists(uid)['guest'].append(elsewhere)
             for uid in hosted[4]:
                 lists(uid)['nominated'].append(elsewhere)
+            for mine, theirs, others in ('gd', 'gd_hosts', [uid for uid, _ in hosted[3]]), ('nominators', 'bn', hosted[4]):
+                for uid in others if s['title'] else ():
+                    for pair in (s['host'], mine, uid), (uid, theirs, s['host']):
+                        best[pair] = max(best.get(pair, ()), (s['plays'], sid))
+        # Only which set it is, without its plays: those change every hour, and all these files with them.
+        for (uid, mode, other), (_, sid) in best.items():
+            people[uid]['best'].setdefault(mode, {})[other] = sid
 
-        files = {f'people/{i:02x}': {'people': {}, 'names': {}} for i in range(SHARDS['people'])}
+        files = {f'people/{i:02x}': {'people': {}, 'names': {}, 'titles': {}} for i in range(SHARDS['people'])}
         for uid, theirs in people.items():
             file = files[shard('people', uid)]
             file['people'][uid] = theirs
             for other in {uid, *(u for h in theirs['hosted'] for u in [*(g[0] for g in h[3]), *h[4]]),
                           *(s[3] for s in theirs['guest'] + theirs['nominated'])}:
                 file['names'][other] = self.name(other)
+            for sid in {sid for shown in theirs['best'].values() for sid in shown.values()}:
+                file['titles'][sid] = self.title(sid)[1:]
         return files
 
     def id_files(self):
@@ -362,6 +371,5 @@ def build(state):
     top = tally.top_file(tally.everyone())
     files |= {'mappers': tally.mappers_file(), 'nominators': tally.nominators_file(), 'duos': tally.duos_file(),
               'top': top,
-              'art': {uid: tally.art_of(tally.art[uid]) for uid in sorted(tally.art)},
               'home': tally.home_file(files[f'year/{year}'], year, top)}
     return files | tally.title_files() | tally.guest_files() | tally.people_files() | tally.id_files(), tally.totals()

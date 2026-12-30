@@ -5,7 +5,6 @@ how many mapsets they have, and for more only when that count moved since the la
 """
 from .osu import IDS_PER_CALL, Busy, NotFound, Unreadable
 from .rules import COUNTED, NOMINATED, record, tells_name
-from .store import StoreError
 
 # {scan: (which of their mapsets, the profile lists that show those, whom to count)}
 SCANS = {
@@ -48,7 +47,7 @@ def scan(osu, published, mode, who):
     """Raises NotFound for an unknown person, Unreadable or StoreError when nothing can be said."""
     kind, lists, whom = SCANS[mode]
     uid, name, profile, silent = find_person(osu, published, who)
-    known, names = published.person(uid)
+    known, names, titles = published.person(uid)
     sets = {s[0]: s for s in known[kind]}       # [id, loved, date, ...] as boards.people_files writes them
     if mode == 'nominators':
         sets = {sid: s for sid, s in sets.items() if not s[1]}
@@ -66,8 +65,9 @@ def scan(osu, published, mode, who):
             del sets[sid]
         fresh, failed = read_new(osu, new, whom, names)
         sets.update(fresh)
+        titles.update((sid, [new[sid]['title'], new[sid]['artist']]) for sid in fresh if new[sid].get('title'))
         unread += failed
-    return {'mode': mode, 'id': uid, 'name': name, 'rows': count(sets.values(), whom, names, published),
+    return {'mode': mode, 'id': uid, 'name': name, 'rows': count(sets.values(), whom, names, known.get('best', {}).get(mode, {}), titles),
             'sets': len(sets) + unread, 'unread': unread, 'truncated': truncated}
 
 
@@ -154,9 +154,12 @@ def entry(sid, bset, whom):
     return [sid, loved, date, list(guests.items()), noms]
 
 
-def count(sets, whom, names, published):
-    """One row per person, everyone once per mapset, most mapsets first."""
-    rows = {}
+def count(sets, whom, names, best, titles):
+    """One row per person, everyone once per mapset, most mapsets first.
+
+    The picture is their most played mapset together: `best`, {person: set id}, from the last update.
+    """
+    rows, shared = {}, {}
     for s in sets:
         people = s[3] if whom == 'guests' else [(uid, s[2]) for uid in (s[4] if whom == 'nominators' else [s[3]])]
         for uid, date in people:
@@ -165,10 +168,12 @@ def count(sets, whom, names, published):
             row['v'] += 1
             row['loved'] += s[1]
             row['last'] = max(row['last'], date)
-    try:
-        art = published.content('art')      # once: while it fails, every read would be a request
-    except StoreError:                      # the figures matter more than the pictures
-        art = {}
+            shared.setdefault(uid, {})[s[0]] = date
     for uid, row in rows.items():
-        row['art'] = art.get(str(uid))
+        theirs, sid = shared[uid], best.get(str(uid))
+        if sid in theirs or len(theirs) == 1:
+            sid = sid if sid in theirs else next(iter(theirs))
+            row['art'] = [sid, *titles.get(sid, ())]
+        else:       # not known, or gone since: the newest, without a title that would call it the most played
+            row['art'] = [max(theirs, key=lambda s: (theirs[s], s))]
     return sorted(rows.values(), key=lambda r: (-r['v'], r['name'].lower()))
