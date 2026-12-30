@@ -1,6 +1,6 @@
 name: Check the history
 
-# Once a day: is yesterday's file there, and does it match osu!'s own dump when there is one? A failure sends an e-mail.
+# Once a day: is yesterday's file there, does the site count the current year, and do our totals match osu!'s own dump when there is one? A failure sends an e-mail.
 on:
   schedule:
     - cron: '23 9 * * *'
@@ -37,6 +37,10 @@ jobs:
             exit 1
           fi
           echo "The totals of $day are there."
+
+      - name: Does the site count the current year
+        if: always()
+        run: python -m osuscan.check site
 
       - name: Compare with the newest dump of osu!
         if: always()

@@ -1,4 +1,5 @@
-"""python -m osuscan.check      compare our totals of a day (history.py) with osu!'s own dump of that day
+"""python -m osuscan.check site  is the site counting the current year, and did it start from nothing?
+python -m osuscan.check       compare our totals of a day (history.py) with osu!'s own dump of that day
 
 osu! puts one online most months and deletes it months later. Its totals are kept next to ours, which also marks
 the day as compared. Fails, so GitHub sends an e-mail, when the two are too far apart.
@@ -9,9 +10,12 @@ import re
 import subprocess
 import sys
 import tarfile
+from datetime import datetime, timezone
 
 import requests
 
+SITE = 'https://osu-scan.onrender.com'
+A_DAY = 1_000_000, 20_000_000        # plays a day adds, all mappers together: about 5 million in 2024 to 2026
 DUMPS = 'https://data.ppy.sh/'
 # The scores in it differ, the list of maps is the same in every dump. This one is the smallest.
 KIND = 'performance_taiko_top_1000.tar.bz2'
@@ -73,6 +77,24 @@ def problems(ours, theirs):
     return found
 
 
+def wrong_year(plays, now):
+    """Why `plays`, all of the current year so far, cannot be right, or None."""
+    days = (now - datetime(now.year, 1, 1, tzinfo=timezone.utc)).total_seconds() / 86400
+    least, most = max(1, A_DAY[0] * (days - 2)), A_DAY[1] * (days + 2)      # it may start or be read late
+    print(f'{now.year} has {plays:,} plays after {days:.1f} days.', flush=True)
+    return None if least <= plays <= most else f'{now.year} has {plays:,} plays, not between {least:,.0f} and {most:,.0f}'
+
+
+def site():
+    now = datetime.now(timezone.utc)
+    answer = requests.get(f'{SITE}/data/year/{now.year}.json', timeout=120)     # it may have to wake up
+    plays = sum(sum(row[2]) for row in answer.json()['plays']) if answer.ok else 0
+    if problem := wrong_year(plays, now):
+        print(f'::error::The year did not start well on the site (answer {answer.status_code}): {problem}.')
+        return 1
+    return 0
+
+
 def gh(*args):
     done = subprocess.run(['gh', 'release', *args], capture_output=True, text=True)
     if done.returncode:
@@ -112,4 +134,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(site() if sys.argv[1:] == ['site'] else main())

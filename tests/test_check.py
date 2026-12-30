@@ -2,6 +2,7 @@
 import io
 import tarfile
 import unittest
+from datetime import datetime, timezone
 
 import helpers  # noqa: F401, finds osuscan
 from osuscan import check
@@ -52,6 +53,15 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(check.problems({'plays': {str(i): 10_000 for i in range(950)}}, theirs)), 1)
         crossed = {str(i): 12_000 if i % 2 else 8_000 for i in range(200)}       # wrong maps, right total
         self.assertEqual(len(check.problems(ours(**crossed), theirs)), 1)
+
+    def test_a_new_year_that_did_not_start_or_did_not_start_from_nothing(self):
+        at = lambda *when: datetime(*when, tzinfo=timezone.utc)
+        self.assertIsNone(check.wrong_year(1_777_000_000, at(2026, 12, 30)))
+        self.assertIsNone(check.wrong_year(2_000_000, at(2027, 1, 1, 9)))
+        self.assertIsNone(check.wrong_year(40_000_000, at(2027, 1, 9)))
+        self.assertIn('2027', check.wrong_year(0, at(2027, 1, 1, 9)))
+        self.assertIn('2027', check.wrong_year(29_000_000_000, at(2027, 1, 1, 9)))
+        self.assertIn('2027', check.wrong_year(3_000_000, at(2027, 2, 1)), 'it stopped')
 
 
 if __name__ == '__main__':
