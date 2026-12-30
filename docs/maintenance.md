@@ -23,6 +23,15 @@ reads with our own counts, and fails if more than one in ten disagree. Totals th
 not published; after reading why in the log, run the workflow with `accept`. That is also needed when the
 cause is gone but nothing was published for several days: by then ordinary growth is too much as well.
 
+## Plays and favourites of a year
+
+osu! only gives today's totals. The first update of a year writes them all down in the state (`starts`), and a year's
+figures are the difference between two of those. **A lost start cannot be read again.** `restore` keeps the ones the
+published state has; its log lists the years it knows. Raising `VERSION` in `osuscan/state.py` would drop them.
+
+The start of 2026 is `osuscan/2026.json.gz`, made from two public lists (see `osuscan/seed.py`). To add an earlier year,
+put its totals in `starts` and lower `COUNTED_SINCE` in `static/years.js`.
+
 ## Checking the layout
 
 After changing a page, `node tests/layout.js http://127.0.0.1:5000` opens every page at ten screen sizes

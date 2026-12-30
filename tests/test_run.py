@@ -11,7 +11,7 @@ from unittest import mock
 import truth
 from helpers import Killed, reveal, small
 from fake_osu import World
-from osuscan import boards, mirror, run, state
+from osuscan import boards, mirror, run, seed, state
 from osuscan.osu import Osu
 from osuscan.store import Firebase, read_file, read_manifest
 
@@ -27,6 +27,11 @@ class RunCase(unittest.TestCase):
             'FIREBASE_URL': URL, 'FIREBASE_SECRET': SECRET, 'FIREBASE_NS': 'dev', 'STATE_FILE': self.state_file})
         env.start()
         self.addCleanup(env.stop)
+        start = os.path.join(folder.name, '2026.json.gz')       # the real one is about real maps
+        with gzip.open(start, 'wt') as f:
+            json.dump({'plays': {}, 'favs': {}}, f)
+        mock.patch.object(seed, 'START_2026', start).start()
+        self.addCleanup(mock.patch.stopall)
         for name in ('SEED_NS', 'ACCEPT', 'GITHUB_OUTPUT'):
             os.environ.pop(name, None)
         self.world = self.new_world()
@@ -80,6 +85,19 @@ class RunTests(RunCase):
         down = self.world.firebase.downloaded
         self.assertEqual(self.run_it(), 0, self.log)
         self.assertLess(self.world.firebase.downloaded - down, 20_000, 'an update reads the manifest only')
+
+    def test_restoring_an_older_backup_keeps_how_the_years_began(self):
+        self.run_it()
+        self.assertEqual(sorted(state.load()['starts']), [2026])
+        backup = self.state_file + '.backup'
+        with open(self.state_file, 'rb') as old, open(backup, 'wb') as f:
+            f.write(old.read())
+        self.world.advance(6 * 24)      # from 28 December into January
+        self.run_it()
+        start = state.load()['starts'][2027]
+        self.assertEqual(self.run_it('restore', backup), 0, self.log)
+        self.assertEqual(state.load()['starts'][2027], start)
+        self.assertIn('[2026, 2027]', self.log)
 
     def test_old_files_go_away(self):
         for _ in range(6):

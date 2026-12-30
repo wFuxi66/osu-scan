@@ -64,6 +64,7 @@ class Update:
 
     def run(self):
         """Every step, or as many as osu! and the clock allow. What was read is kept either way."""
+        self.start_year()
         steps = [self.read_guild, self.read_events, self.recheck_hidden, self.check,
                  self.read_pages, self.read_qualified, self.compare_totals, self.read_authors,
                  self.read_nominators, self.find_gaps, self.check, self.read_authors, self.meet_people,
@@ -78,6 +79,17 @@ class Update:
         self.settle()
         self.state['updated'] = self.now
         self.save()
+
+    def start_year(self):
+        """Before the first read of a new year: write down every figure the last one ended with."""
+        year = time.gmtime(self.now).tm_year
+        # An unfinished first read would take what it finds next for new plays.
+        if self.state['complete'] and year not in self.state['starts']:
+            # Late is better than never: without it, the year before would go on growing.
+            off = abs(self.state['updated'] - timegm((year, 1, 1, 0, 0, 0))) / DAY
+            print(f"{'::warning::' if off > 2 else ''}{year} starts from totals read {off:.1f} days from 1 January.", flush=True)
+            self.state['starts'][year] = {'plays': {m.id: m.plays for s in self.sets.values() for m in s['maps']},
+                                          'favs': {sid: s['favs'] for sid, s in self.sets.items()}}
 
     def save(self):
         self.state['check'] = list(self.queue)

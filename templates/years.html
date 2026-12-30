@@ -9,7 +9,7 @@
 {% set star = best|first if best else none %}
 {% block title %}Year rankings — osu!scan{% endblock %}
 
-{% block about %}Who ranked the most mapsets, made the most guest difficulties, nominated the most and got the most plays, for every year since 2007.{% endblock %}
+{% block about %}Who ranked the most mapsets, made the most guest difficulties, nominated the most, for every year since 2007, and who got the most plays and favourites since 2026.{% endblock %}
 
 {% block content %}
 {% call(part) scene() %}
@@ -26,13 +26,16 @@
 
 <dialog id="notes" aria-labelledby="notes-title">
     <h2 id="notes-title">How a year counts</h2>
-    <p>A mapset belongs to the year it ranked in, UTC. Loved and qualified sets do not count here.</p>
+    <p>A mapset belongs to the year it ranked in, UTC. Loved and qualified sets do not count as ranked.</p>
     <p>Guest difficulties count once per mapset, as on an osu! profile: three on the same set are one. Everyone on a
         collab gets it, except the host of the set.</p>
     <p>A nomination counts in the year its set ranked, not on the day it was given. The first year, 2007, is incomplete:
         osu! rarely recorded nominators back then.</p>
-    <p>Most played adds up the plays the maps ranked that year have today, not the ones made during that year: osu! does
-        not give those. A difficulty counts in full for everyone who made it.</p>
+    <p>Plays and favourites are the ones maps got during that year, whenever they ranked, loved maps included. A
+        difficulty's plays count in full for everyone who made it, favourites only for the host. Removed favourites are taken off. A map ranked or loved that year
+        also brings what it already had.</p>
+    <p>osu! only gives today's totals, so these two start in 2026, when we have totals to compare with. For 2026, part
+        of January and February is estimated. From 2027 a year can be a few days off, as most maps are read once a week.</p>
     <p>A set counts under one mode, plays under the mode of each difficulty. Equal counts share a rank.</p>
     <button class="btn" type="button" data-close>Close</button>
 </dialog>

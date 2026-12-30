@@ -85,6 +85,7 @@ def update():
     store = connect(os.environ['FIREBASE_NS'] if os.environ.get('FIREBASE_URL') else '')
     manifest = read_manifest(store)
     state = load_state(store, manifest)
+    seed.give_2026(state)
     if (quiet := state['quiet_until'] - time.time()) > 0:
         print(f'osu! asked for silence for another {quiet / 60:.0f} minutes.', flush=True)
         return stands_still(state, time.time())
@@ -147,8 +148,17 @@ def restore(path):
         print('FIREBASE_URL and FIREBASE_SECRET are not set, so there is nothing to restore to.')
         return 1
     store = connect(os.environ['FIREBASE_NS'])
+    manifest = read_manifest(store)
+    # The file may be from before a year began, and how that year began cannot be read again.
+    try:
+        newer = states.parse(read_file(store, 'state', manifest['files']['state'], timeout=180))
+        state['starts'] |= newer['starts']
+    except (StoreError, KeyError, TypeError) as e:
+        print(f'::warning::The published state could not be read, so check the starts of the years ({type(e).__name__}).', flush=True)
+    seed.give_2026(state)
+    print(f"Years whose start is known: {sorted(state['starts'])}", flush=True)
     state['line'] = int(time.time())        # what is kept elsewhere belongs to the past now
-    share(state, store, read_manifest(store), accept=True)
+    share(state, store, manifest, accept=True)
     states.save(state)
     return 0
 

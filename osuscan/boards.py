@@ -18,7 +18,8 @@ HOSTED = ('rankedSets', 'lovedSets')
 SETS = HOSTED + ('guestSets',)
 FAVS = ('favs', 'lovedFavs')
 TOP = 100               # rows of each board a page can show before the whole board is there
-YEARLY = ('ranked', 'gds', 'noms', 'plays')     # the boards of a year
+GAINED = ('plays', 'favs')                      # what a year added, on maps of any age: see state['starts']
+YEARLY = ('ranked', 'gds', 'noms') + GAINED     # the boards of a year
 EXTRA = {'rankedSets': 'ranked', 'lovedSets': 'loved', 'guestSets': 'guest'}
 
 
@@ -48,7 +49,7 @@ class Tally:
         self.nominated_art = {}                 # {person: (still qualified, date, set id)}, their newest
         # Who nominated together: {(person, person, mode): [sets, their newest as in nominated_art]}.
         self.duos, self.only_two, self.trios = {}, {}, {}
-        self.years = {}
+        self.years, self.starts = {}, state['starts']
         self.sets = state['sets']
         for sid, bset in self.sets.items():
             if bset['status'] in COUNTED:
@@ -68,13 +69,25 @@ class Tally:
         """The cover shown behind someone: [set id, title, artist] of a tuple that ends in a set id."""
         return self.title(best[-1]) if best else None
 
-    def year(self, bset):
-        return self.years.setdefault(int(bset['ranked'][:4]), {
+    def gained(self, kind, key, now, bset):
+        """{year: plays or favourites it got during it}, for the years whose start we know."""
+        found = {}
+        for year, start in self.starts.items():
+            after = min((y for y in self.starts if y > year), default=None)
+            end = self.starts[after][kind].get(key) if after else now
+            # Not there at the start: new since then or in the last days before it, else a map we know nothing about.
+            before = start[kind].get(key, 0 if bset['ranked'] >= f'{year - 1}-12' else end)
+            if end is not None and end != before:
+                found[year] = end - before
+        return found
+
+    def year(self, number):
+        return self.years.setdefault(number, {
             'sets': 0, **{board: defaultdict(Counter) for board in YEARLY}, 'art': {board: {} for board in YEARLY}})
 
     def add_mapset(self, sid, bset):
         host, loved, public = bset['host'], bset['status'] == 'loved', bset['status'] in BOARDS
-        year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
+        year = self.year(int(bset['ranked'][:4])) if bset['status'] in RANKED and bset['ranked'] else None
         if year:
             year['sets'] += 1
         cover = (bset['plays'], sid) if bset['title'] and public else None
@@ -93,26 +106,37 @@ class Tally:
                 self.mappers[uid]['lovedFavs' if loved else 'favs', mode] += bset['favs']
                 if cover:
                     self.fav_art[uid] = max(self.fav_art.get(uid, ()), (bset['favs'], sid))
+                for y, n in self.gained('favs', sid, bset['favs'], bset).items():
+                    then = self.year(y)
+                    then['favs'][uid][mode] += n
+                    if cover:
+                        then['art']['favs'][uid] = max(then['art']['favs'].get(uid, ()), (n, sid))
             if year:
                 board = 'ranked' if own else 'gds'
                 year[board][uid][mode] += 1
                 if cover:
                     year['art'][board][uid] = max(year['art'][board].get(uid, ()), cover)
-                    # Their own set first, as over all years: else one map fills the board with its guests.
-                    year['art']['plays'][uid] = max(year['art']['plays'].get(uid, ()), (own, *cover))
 
+        played = defaultdict(Counter)       # {year: {person: plays this set brought them}}
         for m in bset['maps'] if public else ():
             if not m.counted:
                 continue
             for uid in m.makers:        # a collab counts in full for everyone on it
                 own, loved_map = uid == host, m.status == 'loved'
                 self.mappers[uid][PLAYS[2 * (not own) + loved_map], m.mode] += m.plays
-                if year:
-                    year['plays'][uid][m.mode] += m.plays
                 if not own:
                     cell = self.guest(host, uid, m.mode)
                     cell[0] += m.plays
                     cell[2] += m.plays * loved_map
+            for y, n in self.gained('plays', m.id, m.plays, bset).items():
+                for uid in m.makers:
+                    self.year(y)['plays'][uid][m.mode] += n
+                    played[y][uid] += n
+        for y, people in played.items() if cover else ():
+            best = self.year(y)['art']['plays']
+            for uid, n in people.items():
+                # Their own set first, as over all years: else one map fills the board with its guests.
+                best[uid] = max(best.get(uid, ()), (uid == host, n, sid))
 
     def guest(self, host, uid, mode):
         return self.guests.setdefault(host, {}).setdefault(uid, {}).setdefault(mode, [0, 0, 0])
@@ -120,7 +144,7 @@ class Tally:
     def add_nominations(self, sid, bset):
         modes = {uid: nomination_modes(bset, uid, (self.people.get(uid) or {}).get('modes', ()))
                  for uid in sorted(bset['noms'])}
-        year = self.year(bset) if bset['status'] in RANKED and bset['ranked'] else None
+        year = self.year(int(bset['ranked'][:4])) if bset['status'] in RANKED and bset['ranked'] else None
         cover = (bset['plays'], sid) if bset['title'] else None
         # osu! does not date a nomination. What still waits to rank was nominated after what already has.
         latest = (bset['status'] == 'qualified', bset['ranked'] or bset['updated'], sid)
@@ -250,8 +274,9 @@ class Tally:
 
         def board(key):
             """[id, name, figure per mode, cover], highest first."""
+            # Favourites can be taken back, more than a year added.
             rows = [[uid, self.name(uid), [modes[m] for m in MODES], self.art_of(year['art'][key].get(uid))]
-                    for uid, modes in year[key].items()]
+                    for uid, modes in year[key].items() if sum(modes.values()) > 0]
             return sorted(rows, key=lambda r: (-sum(r[2]), r[1].lower(), r[0]))
 
         return {'sets': year['sets'] if year else 0,

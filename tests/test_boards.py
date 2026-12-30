@@ -62,7 +62,8 @@ class TopTests(unittest.TestCase):
             best = self.files['top'][row['board']]['rows'][0]
             self.assertEqual((row['id'], row['v']), (best['id'], best['on'][row['board']][0] if 'on' in best else best['v']))
         self.assertEqual(len(home['all_time']), 6)
-        for board, rows in home['boards'].items():
+        for board in ('ranked', 'gds', 'noms'):
+            rows = home['boards'][board]
             best = sorted((sum(modes.values()) for _, modes, _ in self.years[str(home['year'])][board].values()), reverse=True)
             self.assertEqual([r['v'] for r in rows], best[:5], board)
 

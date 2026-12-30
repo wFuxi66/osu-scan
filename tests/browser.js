@@ -189,16 +189,19 @@ test('a year that is over does not wait for anybody', async () => {
     assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
 });
 
-test('the most played of a year, also from a file that does not have them yet', async () => {
-    const page = await open('?year=2010&board=plays', { years: yearsPage });
-    const plays = page.run('loaded[2010].plays.map(([, , byMode]) => byMode.reduce((a, b) => a + b))').filter(Boolean);
-    assert.ok(plays.length > 1);
-    assert.deepStrictEqual([...page.run('Stage.rows.map(r => r.v)')], [...plays].sort((a, b) => b - a));
-    page.run('delete loaded[2010].plays');
-    await page.click('tabs', 'ranked');
-    assert.ok(page.run('Stage.rows.length'));
-    await page.click('tabs', 'plays');
-    assert.strictEqual(page.$('said').innerHTML, 'Nobody on this board.');
+test('plays and favourites of a year, from the first one that has them', async () => {
+    const page = await open('?year=2026&board=plays', { years: yearsPage });
+    for (const board of ['plays', 'favs']) {
+        await page.click('tabs', board);
+        const figures = page.run(`loaded[2026].${board}.map(([, , byMode]) => byMode.reduce((a, b) => a + b))`).filter(Boolean);
+        assert.ok(figures.length > 1);
+        assert.deepStrictEqual([...page.run('Stage.rows.map(r => r.v)')], [...figures].sort((a, b) => b - a));
+        assert.match(page.$('desc').textContent, /estimated/);
+    }
+    await page.click('years', '2010');
+    assert.strictEqual(page.run('board'), 'ranked');
+    assert.doesNotMatch(page.$('tabs').innerHTML, /Plays|Favourites/);
+    assert.strictEqual((await open('?year=2010&board=plays', { years: yearsPage })).run('board'), 'ranked');
 });
 
 test('whoever is chosen stays in view when a tablet is turned', async () => {

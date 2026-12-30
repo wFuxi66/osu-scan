@@ -75,7 +75,7 @@ def boards(w):
                     e = hosts.setdefault(s.host, {}).setdefault(uid, {}).setdefault(mode, [0] * 5)
                     e[0] += m.plays; e[1] += 1
                     if lv: e[3] += m.plays; e[4] += 1
-        year = years.setdefault(iso(s.ranked)[:4], {'sets': 0, 'ranked': defaultdict(Counter), 'gds': defaultdict(Counter), 'plays': defaultdict(Counter),
+        year = years.setdefault(iso(s.ranked)[:4], {'sets': 0, 'ranked': defaultdict(Counter), 'gds': defaultdict(Counter),
                                                     'art': defaultdict(list)}) if s.status in RANKED else None
         if year: year['sets'] += 1
         for (uid, own), modes in credits(s).items():
@@ -91,9 +91,6 @@ def boards(w):
             if year:
                 year['ranked' if own else 'gds'][uid][mode] += 1
                 year['art']['ranked' if own else 'gds', uid].append(s)
-        for m in counted(s) if year else ():
-            for uid in m.owners:
-                year['plays'][uid][ours(m.mode)] += m.plays
     plain = ('playcount maps loved_playcount loved_maps own_playcount own_maps own_loved_playcount own_loved_maps sets '
              'own_sets own_favs own_loved_favs').split()
     mappers = []
@@ -111,9 +108,7 @@ def boards(w):
         mappers.append(row)
     mappers.sort(key=lambda r: -r['playcount'])
     first = lambda uid: cover(own_art[uid]) or cover(art[uid])
-    for v in years.values():
-        for uid in v['plays']: v['art']['plays', uid] = v['art']['ranked', uid] or v['art']['gds', uid]     # their own sets first
-    years_out = {y: {'total_sets': v['sets'], **{b: rows(w, v[b], {u: v['art'][b, u] for u in v[b]}) for b in ('ranked', 'gds', 'plays')}}
+    years_out = {y: {'total_sets': v['sets'], **{b: rows(w, v[b], {u: v['art'][b, u] for u in v[b]}) for b in ('ranked', 'gds')}}
                  for y, v in years.items()}
 
     noms, duos, bn_years, on = defaultdict(Counter), Counter(), defaultdict(lambda: defaultdict(Counter)), defaultdict(list)
@@ -169,7 +164,7 @@ def figures(old):
     out['guests'] = {(int(h), int(g), m): (n[0], n[3]) for h, gs in old['gd_host_guests']['hosts'].items()
                      for g, modes in gs['guests'].items() for m, n in modes.items() if n[0]}
     for y, year in old['mapper_years']['years'].items():
-        out[f'year {y}'] = {'sets': year['total_sets'], 'ranked': board(year.get('ranked')), 'gds': board(year.get('gds')), 'plays': board(year.get('plays')),
+        out[f'year {y}'] = {'sets': year['total_sets'], 'ranked': board(year.get('ranked')), 'gds': board(year.get('gds')),
                             'noms': board((old['bn_years']['years'].get(y) or {}).get('noms'))}
     if isinstance(old['leaderboard']['duos'], Counter):
         out['duos'] = dict(old['leaderboard']['duos'])
@@ -197,7 +192,7 @@ def figures_of_files(files):
         if name.startswith('year/') and year['sets']:
             out[f'year {name[5:]}'] = {'sets': year['sets'], **{board: {
                 uid: (who, +Counter(dict(zip(ORDER, modes))), art) for uid, who, modes, art in year[board]}
-                for board in ('ranked', 'gds', 'noms', 'plays')}}
+                for board in ('ranked', 'gds', 'noms')}}
     return out
 
 

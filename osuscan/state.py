@@ -11,7 +11,7 @@ import zlib
 
 from .rules import Map
 
-VERSION = 1
+VERSION = 1     # raising it drops the old state: carry `starts` over, osu! cannot give those again
 
 
 def file():
@@ -32,6 +32,9 @@ def new():
         'check': [],            # mapsets to read one by one: something about them changed
         'events': [],           # ids of the newest osu! events already handled
         'nominators': [],       # everyone Mapper's Guild ever named
+        # {year: {'plays': {difficulty: n}, 'favs': {mapset: n}}} as they were when that year began.
+        # osu! only gives today's figures, so what a year added is one of these taken from the next.
+        'starts': {},
         'done': {},             # when each daily or monthly chore was last finished
         'quiet_until': 0,       # osu! asked for silence until then
         'refused': 0,           # since when the results are held back, see run.share
@@ -61,6 +64,8 @@ def parse(data):
     # JSON only has text keys.
     state['people'] = {int(uid): p for uid, p in state['people'].items()}
     state['sets'] = {int(sid): s for sid, s in state['sets'].items()}
+    state['starts'] = {int(year): {kind: {int(i): n for i, n in known.items()} for kind, known in start.items()}
+                       for year, start in state.get('starts', {}).items()}
     if seed := state.get('seed'):
         seed.update({part: {int(i): known for i, known in seed[part].items()} for part in seed})
     for s in [*state['sets'].values(), *(seed or {'sets': {}})['sets'].values()]:
