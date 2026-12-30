@@ -5,7 +5,7 @@ function show(query) {
     Stage.show(matching(ROWS, query), {
         unit: PAGE.unit, total: ROWS.length, map: PAGE.map,
         facts: r => [
-            ...(r.last ? [['last one', day(r.last, { month: 'short', year: 'numeric' })]] : []),
+            ...(r.last ? [['latest set', day(r.last, { month: 'short', year: 'numeric' })]] : []),
             ...(PAGE.loved && r.loved ? [['of them loved', num(r.loved)]] : []),
         ],
         empty: query ? nobody(query) : [esc(PAGE.empty)],
