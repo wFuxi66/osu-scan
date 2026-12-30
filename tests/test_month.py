@@ -51,9 +51,9 @@ class MonthTests(unittest.TestCase):
         self.assertEqual(self.wrong(site), [])
 
     def wrong(self, site):
-        for uid, p in site.state()['people'].items():       # a deleted account keeps the name it was known by
+        for uid, p in site.state()['people'].items():       # an account that is gone keeps the last name we read
             user = site.world.users.get(uid)
-            if user and user.deleted and site.world.names.get(p['name'].lower()) == uid:
+            if user and (user.deleted or user.restricted) and site.world.names.get(p['name'].lower()) == uid:
                 user.name = p['name']
         return truth.differences(truth.figures(truth.boards(site.world)), truth.figures_of_files(site.files()))
 
