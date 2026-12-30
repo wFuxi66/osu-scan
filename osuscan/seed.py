@@ -17,16 +17,19 @@ OLD_COUNTS = {'ranked': 'profile_ranked_sets', 'loved': 'profile_loved_sets', 'g
 PROFILES_WERE = 2 * 86400       # how old a profile could be when it was published
 
 
-# What every map had at New Year 2026, as read between 31 December 2025 and 13 January 2026 by a public list
+# What every map had when a year began, for the years before we wrote it down ourselves (history.py).
+# 2024 and 2025: osu!'s own dumps of 1 January, saved by the Internet Archive. They lack about 3% of the loved maps.
+# 2026: as read between 31 December 2025 and 13 January 2026 by a public list
 # (huggingface.co/datasets/project-riz/osu-beatmaps). 1,169 difficulties it lacks are from one of late December 2025
 # (lekdan/osu). Nothing is estimated: a map in neither has no start.
-START_2026 = os.path.join(os.path.dirname(__file__), '2026.json.gz')
+STARTS = {year: os.path.join(os.path.dirname(__file__), f'{year}.json.gz') for year in (2024, 2025, 2026)}
 
 
-def give_2026(state):
-    # Always from the file: states from before 2026-12-30 hold an older, partly estimated start.
-    with gzip.open(START_2026, 'rt', encoding='utf-8') as f:
-        state['starts'][2026] = {kind: {int(i): n for i, n in known.items()} for kind, known in json.load(f).items()}
+def give_starts(state):
+    # Always from the files: states from before 2026-12-30 hold an older, partly estimated start of 2026.
+    for year, path in STARTS.items():
+        with gzip.open(path, 'rt', encoding='utf-8') as f:
+            state['starts'][year] = {kind: {int(i): n for i, n in known.items()} for kind, known in json.load(f).items()}
 
 
 def give_names_back(state, read):

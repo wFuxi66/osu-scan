@@ -17,7 +17,7 @@ rankings of every mapper and nominator.
 - **Leaderboards** by plays, ranked sets, favourites, mapping subscribers and nominations, and of
   nominator duos and trios. All but subscribers can be filtered by game mode.
 - **Years**: mapsets ranked, guest difficulties and nominations for each year since 2007, and the plays and
-  favourites maps got during each year since 2026.
+  favourites maps got during each year since 2024.
 
 | Scan | Years |
 |---|---|

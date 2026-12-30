@@ -77,6 +77,8 @@ class Tally:
             end = self.starts[after][kind].get(key) if after else now
             # Not there at the start: new since then or in the last days before it, else a map we know nothing about.
             before = start[kind].get(key, 0 if bset['ranked'] >= f'{year - 1}-12' else end)
+            if kind == 'plays' and end is not None and end < before:
+                before = 0      # osu! starts a map's plays again when it ranks after it was loved
             if end is not None and end != before:
                 found[year] = end - before
         return found

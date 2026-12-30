@@ -30,7 +30,7 @@ class RunCase(unittest.TestCase):
         start = os.path.join(folder.name, '2026.json.gz')       # the real one is about real maps
         with gzip.open(start, 'wt') as f:
             json.dump({'plays': {}, 'favs': {}}, f)
-        mock.patch.object(seed, 'START_2026', start).start()
+        mock.patch.object(seed, 'STARTS', {2026: start}).start()
         self.addCleanup(mock.patch.stopall)
         for name in ('SEED_NS', 'ACCEPT', 'GITHUB_OUTPUT'):
             os.environ.pop(name, None)

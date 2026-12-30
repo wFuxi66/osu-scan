@@ -2,7 +2,8 @@
 const BOARDS = { ranked: ['Mapsets ranked', 'mapsets'], gds: ['Guest difficulties', 'guest sets'], noms: ['Nominations', 'nominations'],
     plays: ['Plays', 'plays'], favs: ['Favourites', 'favourites'] };
 // osu! gives no plays or favourites of the past: these start with the first year whose beginning we know.
-const COUNTED_SINCE = 2026;
+const COUNTED_SINCE = 2024;
+const CUT = { 2025: ' Counted until early January 2026.', 2026: ' Counted from early January.' };
 const has = (y, b) => y >= COUNTED_SINCE || b !== 'plays' && b !== 'favs';
 const params = new URLSearchParams(location.search);
 const linkedYear = Number(params.get('year'));
@@ -18,7 +19,7 @@ const rowsOf = (data, b) => (data[b] || []).map(([id, name, byMode, art]) => ({ 
 
 const summary = d => `${num(d.sets)} mapsets ranked by ${num(d.ranked.length)} mappers`
     + (isOver(year) || !PAGE.updated ? '.' : ` so far, as of ${day(PAGE.updated)}.`)
-    + (year === COUNTED_SINCE && (board === 'plays' || board === 'favs') ? ' Counted from early January.' : '');
+    + (board === 'plays' || board === 'favs' ? CUT[year] || '' : '');
 
 function render() {
     const d = loaded[year], [, unit] = BOARDS[board];

@@ -41,6 +41,13 @@ class YearTests(unittest.TestCase):
         kept['starts'][2028] = kept['starts'].pop(2027)     # a year nobody recorded: the one before still ends
         self.assertEqual(self.figures(kept, 2026, 'plays')[1], (300 + 250, 1))
 
+    def test_plays_that_osu_started_again_when_a_loved_map_ranked(self):
+        kept = {**state.new(), 'updated': 1_800_000_000, 'sets': {1: mapset(1, 1, '2026-06-04', 300, 9)},
+                'starts': {2025: {'plays': {10: 9000}, 'favs': {1: 20}}, 2026: {'plays': {10: 9500}, 'favs': {1: 25}}}}
+        self.assertEqual(self.figures(kept, 2025, 'plays'), {1: (500, 1)})
+        self.assertEqual(self.figures(kept, 2026, 'plays'), {1: (300, 1)})
+        self.assertEqual(self.figures(kept, 2026, 'favs'), {})     # those were really taken back
+
     def test_the_map_shown_is_the_set_that_gained_most(self):
         kept = {**state.new(), 'updated': 1_800_000_000, 'starts': {2026: {'plays': {}, 'favs': {}}}}
         one, many = mapset(1, 1, '2026-05-01', 100, 1), mapset(2, 1, '2026-05-01', 90, 1)
@@ -100,14 +107,17 @@ class YearTests(unittest.TestCase):
 
     def test_the_list_for_2026_is_whole_and_replaces_the_estimated_one(self):
         kept = state.new()
-        seed.give_2026(kept)
-        with gzip.open(seed.START_2026, 'rt') as f:
+        seed.give_starts(kept)
+        self.assertEqual(sorted(kept['starts']), [2024, 2025, 2026])
+        sizes = [sum(start['plays'].values()) for _, start in sorted(kept['starts'].items())]
+        self.assertEqual(sizes, sorted(sizes))
+        with gzip.open(seed.STARTS[2026], 'rt') as f:
             whole = json.load(f)
         self.assertGreater(len(kept['starts'][2026]['plays']), 200_000)
         self.assertEqual(len(kept['starts'][2026]['favs']), len(whole['favs']))
         self.assertEqual(state.parse(state.dump(kept))['starts'], kept['starts'])
         kept['starts'] = {2026: {'plays': {1: 1}, 'favs': {}}}
-        seed.give_2026(kept)
+        seed.give_starts(kept)
         self.assertEqual(len(kept['starts'][2026]['plays']), len(whole['plays']))
 
 

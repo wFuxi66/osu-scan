@@ -29,9 +29,9 @@ osu! only gives today's totals. The first update of a year reads every map, then
 (`starts`), and a year's figures are the difference between two of those. **A lost start cannot be read again.** `restore` keeps the ones the
 published state has; its log lists the years it knows. Raising `VERSION` in `osuscan/state.py` would drop them.
 
-The start of 2026 is `osuscan/2026.json.gz`, made from two public lists (see `osuscan/seed.py`) and put back at every
-update, so changing the file changes the site. To add an earlier year,
-put its totals in `starts` and lower `COUNTED_SINCE` in `static/years.js`.
+The starts of 2024, 2025 and 2026 are `osuscan/<year>.json.gz`, made from public lists (see `osuscan/seed.py`) and put
+back at every update, so changing a file changes the site. To add an earlier year,
+add its file to `STARTS` there and lower `COUNTED_SINCE` in `static/years.js`.
 
 ## The totals of every day
 

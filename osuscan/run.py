@@ -85,7 +85,7 @@ def update():
     store = connect(os.environ['FIREBASE_NS'] if os.environ.get('FIREBASE_URL') else '')
     manifest = read_manifest(store)
     state = load_state(store, manifest)
-    seed.give_2026(state)
+    seed.give_starts(state)
     if (quiet := state['quiet_until'] - time.time()) > 0:
         print(f'osu! asked for silence for another {quiet / 60:.0f} minutes.', flush=True)
         return stands_still(state, time.time())
@@ -158,7 +158,7 @@ def restore(path):
         state['starts'] |= newer['starts']
     except (StoreError, KeyError, TypeError) as e:
         print(f'::warning::The published state could not be read, so check the starts of the years ({type(e).__name__}).', flush=True)
-    seed.give_2026(state)
+    seed.give_starts(state)
     print(f"Years whose start is known: {sorted(state['starts'])}", flush=True)
     state['line'] = int(time.time())        # what is kept elsewhere belongs to the past now
     share(state, store, manifest, accept=True)
