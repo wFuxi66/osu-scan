@@ -82,7 +82,7 @@ class YearTests(unittest.TestCase):
         site.update(hours=24)
         self.assertEqual(site.state()['starts'][2027], start)
 
-    def test_the_list_for_2026_is_whole_and_never_replaces_a_known_start(self):
+    def test_the_list_for_2026_is_whole_and_replaces_the_estimated_one(self):
         kept = state.new()
         seed.give_2026(kept)
         with gzip.open(seed.START_2026, 'rt') as f:
@@ -92,7 +92,7 @@ class YearTests(unittest.TestCase):
         self.assertEqual(state.parse(state.dump(kept))['starts'], kept['starts'])
         kept['starts'] = {2026: {'plays': {1: 1}, 'favs': {}}}
         seed.give_2026(kept)
-        self.assertEqual(kept['starts'][2026]['plays'], {1: 1})
+        self.assertEqual(len(kept['starts'][2026]['plays']), len(whole['plays']))
 
 
 if __name__ == '__main__':

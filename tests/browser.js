@@ -196,7 +196,7 @@ test('plays and favourites of a year, from the first one that has them', async (
         const figures = page.run(`loaded[2026].${board}.map(([, , byMode]) => byMode.reduce((a, b) => a + b))`).filter(Boolean);
         assert.ok(figures.length > 1);
         assert.deepStrictEqual([...page.run('Stage.rows.map(r => r.v)')], [...figures].sort((a, b) => b - a));
-        assert.match(page.$('desc').textContent, /estimated/);
+        assert.match(page.$('desc').textContent, /early January/);
     }
     await page.click('years', '2010');
     assert.strictEqual(page.run('board'), 'ranked');

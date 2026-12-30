@@ -18,7 +18,7 @@ const rowsOf = (data, b) => (data[b] || []).map(([id, name, byMode, art]) => ({ 
 
 const summary = d => `${num(d.sets)} mapsets ranked by ${num(d.ranked.length)} mappers`
     + (isOver(year) || !PAGE.updated ? '.' : ` so far, as of ${day(PAGE.updated)}.`)
-    + (year === COUNTED_SINCE && (board === 'plays' || board === 'favs') ? ' January and February are partly estimated.' : '');
+    + (year === COUNTED_SINCE && (board === 'plays' || board === 'favs') ? ' Counted from early January.' : '');
 
 function render() {
     const d = loaded[year], [, unit] = BOARDS[board];
